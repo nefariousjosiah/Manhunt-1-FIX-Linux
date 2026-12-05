@@ -24,6 +24,7 @@ Tested on Steam Machine and Steam Deck.
 - [Terminal mode](#terminal-mode)
 - [FAQ](#faq)
 - [Credits](#credits)
+- [License](#license)
 
 ---
 
@@ -230,5 +231,9 @@ The fixes come from people who did the hard work years ago:
 - **[Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader)**: ThirteenAG
 - **[AudioFix](https://github.com/ermaccer/Manhunt.AudioFix)**, fixed models and the PS2 texture: ermaccer
 - **[Manhunt.Fixer](https://github.com/ermaccer/Manhunt.Fixer)** by ermaccer, the original Windows fixer, which showed what Manhunt needs. This project contains none of its code.
+
+## License
+
+Manhunt 1 FIX (Linux) is released under the [MIT License](LICENSE). That covers this repository's own code only. The mods it downloads are their authors' work and stay under their own terms.
 
 Manhunt 1 FIX (Linux) is a fan project by nefariousjosiah. It isn't affiliated with Rockstar Games, Take-Two, Valve or any of the authors above. Manhunt is a trademark of its respective owners.
