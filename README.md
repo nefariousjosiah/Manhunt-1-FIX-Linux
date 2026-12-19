@@ -44,11 +44,11 @@ If you'd rather not use the command, download `manhunt1_fix_linux.py` and run `p
 
 Optional extras: HD menu textures, fixed rat/crow models, PS2 Cash texture.
 
-## Why the Windows fixer doesn't work on Linux
+## Why Linux needed extra setup
 
-ermaccer's [Manhunt.Fixer](https://github.com/ermaccer/Manhunt.Fixer) works on Windows, but on a Deck it says "patched" and the game won't boot. The main reason is the `d3d8.dll` it adds for the 60 FPS cap. Proton loads it instead of DXVK, and the game won't start with it. On top of that, Wine ignores the `ddraw.dll` loader it installs, so the widescreen and audio fixes never load anyway.
+ermaccer's [Manhunt.Fixer](https://github.com/ermaccer/Manhunt.Fixer) is great on Windows, and this project builds on the same mods. Linux runs the game through Proton, which handles two of its files differently: the `d3d8.dll` for the 60 FPS cap can stop the game from booting, and the `ddraw.dll` that loads the widescreen and audio fixes is ignored by default. Some people have got it running on a Steam Deck by adding a launch option in Steam by hand.
 
-So each system gets its own FPS cap here: the `d3d8.dll` wrapper on Windows, and DXVK's limiter (`dxvk.conf`) on Linux, where the fix also tells Proton to load the mod loader from the game folder. Both use the working exe Steam ships (`testapp.exe`).
+This fix does that setup for you. Each system gets its own FPS cap: the `d3d8.dll` wrapper on Windows, and DXVK's limiter (`dxvk.conf`) on Linux, where the fix also tells Proton to load the mod loader from the game folder. Both use the working exe Steam ships (`testapp.exe`).
 
 ## Undo
 
