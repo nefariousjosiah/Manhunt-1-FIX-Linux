@@ -439,7 +439,7 @@ function Invoke-Fix([string]$Game, [bool]$Basic, [string[]]$Chosen, [string]$Cac
         Restore-Backup $bk
         throw "$why`n`nThe original game files were put back."
     }
-    Say "`nDone! Start Manhunt from Steam."
+    Say "`nDone! Open Manhunt from Steam like any other game. You don't need this app to play."
 }
 
 function Invoke-Undo([string]$Game) {
@@ -534,7 +534,7 @@ function New-IconFile([string]$Path) {
 
 function Install-Shortcuts {
     $icon = Join-Path (Split-Path -Parent $script:AppFile) 'manhunt1-fix.ico'
-    New-IconFile $icon
+    if (-not (Test-Path -LiteralPath $icon)) { New-IconFile $icon }
     $shell = New-Object -ComObject WScript.Shell
     foreach ($folder in 'Programs', 'DesktopDirectory') {
         $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath($folder)) "$($script:AppName).lnk"))
@@ -552,42 +552,64 @@ function Install-Shortcuts {
 # app window (WPF)
 # ---------------------------------------------------------------------------
 
+$script:Red = '#9C1C18'
+$script:Dark = '#26261F'
+
+# The look: an old camcorder tape. Everything is drawn here, nothing is taken from the game.
 $script:Xaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Manhunt 1 FIX" Width="780" SizeToContent="Height" ResizeMode="CanMinimize"
-        WindowStartupLocation="CenterScreen" WindowStyle="None" Background="#121214"
-        BorderBrush="#34343A" BorderThickness="1" FontFamily="Segoe UI" FontSize="14"
-        Foreground="#ECECEE" UseLayoutRounding="True">
+        Title="Manhunt 1 FIX" Width="800" SizeToContent="Height" ResizeMode="CanMinimize"
+        WindowStartupLocation="CenterScreen" WindowStyle="None" Background="#0D0E0B"
+        BorderBrush="#3A392F" BorderThickness="1" FontFamily="Consolas" FontSize="14"
+        Foreground="#DDD7C4" UseLayoutRounding="True">
   <WindowChrome.WindowChrome>
-    <WindowChrome CaptionHeight="44" ResizeBorderThickness="0" GlassFrameThickness="0" CornerRadius="0"/>
+    <WindowChrome CaptionHeight="52" ResizeBorderThickness="0" GlassFrameThickness="0" CornerRadius="0"/>
   </WindowChrome.WindowChrome>
   <Window.Resources>
     <Style x:Key="Focus"><Setter Property="Control.Template"><Setter.Value><ControlTemplate>
-      <Rectangle Stroke="#FFFFFF" StrokeThickness="2" Margin="-3"/>
+      <Rectangle Stroke="#DDD7C4" StrokeThickness="2" StrokeDashArray="3,2" Margin="-3"/>
     </ControlTemplate></Setter.Value></Setter></Style>
     <Style TargetType="Button">
-      <Setter Property="Background" Value="#232328"/>
-      <Setter Property="Foreground" Value="#ECECEE"/>
+      <Setter Property="Background" Value="#26261F"/>
+      <Setter Property="Foreground" Value="#DDD7C4"/>
       <Setter Property="Padding" Value="14,8"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-        <Border x:Name="b" Background="{TemplateBinding Background}" CornerRadius="3" Padding="{TemplateBinding Padding}">
+        <Border x:Name="b" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
           <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
         </Border>
         <ControlTemplate.Triggers>
-          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.85"/></Trigger>
-          <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.7"/></Trigger>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.8"/></Trigger>
+          <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.6"/></Trigger>
           <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.35"/></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style x:Key="Flat" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
       <Setter Property="Background" Value="Transparent"/>
-      <Setter Property="Foreground" Value="#B4B4BC"/>
+      <Setter Property="Foreground" Value="#B3AD99"/>
       <Setter Property="Padding" Value="8,6"/>
       <Setter Property="FontSize" Value="13"/>
+    </Style>
+    <Style x:Key="Torn" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="FontFamily" Value="Impact"/>
+      <Setter Property="FontSize" Value="25"/>
+      <Setter Property="Height" Value="62"/>
+      <Setter Property="Foreground" Value="#F1ECDC"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+        <Grid x:Name="g" Background="Transparent">
+          <Path Stretch="Fill" Fill="{TemplateBinding Background}"
+                Data="M6,3 L38,1 L60,3 L92,2 L140,4 L171,1 L250,2 L288,0 L330,3 L372,1 L396,2 L390,7 L400,12 L393,17 L398,23 L389,28 L397,33 L392,39 L399,46 L391,53 L352,51 L300,53 L262,51 L210,54 L166,52 L120,54 L81,51 L40,54 L3,51 L9,45 L1,40 L7,34 L0,28 L8,22 L2,16 L8,11 L1,7 Z"/>
+          <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Grid>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="g" Property="Opacity" Value="0.85"/></Trigger>
+          <Trigger Property="IsPressed" Value="True"><Setter TargetName="g" Property="Opacity" Value="0.65"/></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter TargetName="g" Property="Opacity" Value="0.35"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style TargetType="CheckBox">
       <Setter Property="Cursor" Value="Hand"/>
@@ -597,73 +619,166 @@ $script:Xaml = @'
         <Grid Background="Transparent">
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <StackPanel>
-            <TextBlock Text="{TemplateBinding Content}" Foreground="#ECECEE"/>
-            <TextBlock Text="{TemplateBinding Tag}" Foreground="#9A9AA3" FontSize="12.5"/>
+            <TextBlock Text="{TemplateBinding Content}" Foreground="#E8E2CF" FontSize="15" FontWeight="Bold"/>
+            <TextBlock Text="{TemplateBinding Tag}" Foreground="#A19C88" FontSize="12.5" Margin="0,2,0,0"/>
           </StackPanel>
-          <Border x:Name="track" Grid.Column="1" Width="42" Height="22" CornerRadius="11" Background="#3A3A41" VerticalAlignment="Center">
-            <Ellipse x:Name="knob" Width="16" Height="16" Fill="#ECECEE" HorizontalAlignment="Left" Margin="3,0"/>
+          <Border x:Name="box" Grid.Column="1" Width="54" Height="26" BorderBrush="#5A5848" BorderThickness="1" VerticalAlignment="Center">
+            <TextBlock x:Name="word" Text="OFF" Foreground="#A19C88" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Border>
         </Grid>
         <ControlTemplate.Triggers>
           <Trigger Property="IsChecked" Value="True">
-            <Setter TargetName="track" Property="Background" Value="#C82626"/>
-            <Setter TargetName="knob" Property="HorizontalAlignment" Value="Right"/>
+            <Setter TargetName="box" Property="Background" Value="#9C1C18"/>
+            <Setter TargetName="box" Property="BorderBrush" Value="#9C1C18"/>
+            <Setter TargetName="word" Property="Text" Value="ON"/>
+            <Setter TargetName="word" Property="Foreground" Value="#F1ECDC"/>
           </Trigger>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="box" Property="BorderBrush" Value="#DDD7C4"/></Trigger>
           <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
+    <Style TargetType="ScrollBar">
+      <Setter Property="Width" Value="10"/>
+      <Setter Property="MinWidth" Value="10"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">
+        <Track x:Name="PART_Track" IsDirectionReversed="True">
+          <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb">
+            <Rectangle Fill="#5A5848"/>
+          </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+        </Track>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="Headline" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="Impact"/>
+      <Setter Property="FontSize" Value="50"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+    <Style x:Key="Corner" TargetType="Border">
+      <Setter Property="BorderBrush" Value="#8E8A76"/>
+      <Setter Property="Width" Value="26"/>
+      <Setter Property="Height" Value="26"/>
+    </Style>
   </Window.Resources>
-  <StackPanel>
-    <DockPanel Height="44" LastChildFill="False">
-      <TextBlock Text="Manhunt 1 FIX" Margin="28,0,0,0" VerticalAlignment="Center" Foreground="#B4B4BC"/>
-      <Button x:Name="CloseBtn" DockPanel.Dock="Right" Style="{StaticResource Flat}" Width="46" FontFamily="Segoe MDL2 Assets" FontSize="10"
-              Content="&#xE8BB;" AutomationProperties.Name="Close" WindowChrome.IsHitTestVisibleInChrome="True"/>
-      <Button x:Name="MinBtn" DockPanel.Dock="Right" Style="{StaticResource Flat}" Width="46" FontFamily="Segoe MDL2 Assets" FontSize="10"
-              Content="&#xE921;" AutomationProperties.Name="Minimize" WindowChrome.IsHitTestVisibleInChrome="True"/>
-    </DockPanel>
+  <Grid>
+    <Rectangle>
+      <Rectangle.Fill><RadialGradientBrush RadiusX="0.85" RadiusY="0.85">
+        <GradientStop Color="#1E1F18" Offset="0"/><GradientStop Color="#14150F" Offset="0.6"/><GradientStop Color="#070705" Offset="1"/>
+      </RadialGradientBrush></Rectangle.Fill>
+    </Rectangle>
 
-    <StackPanel Margin="28,12,28,20">
-      <TextBlock x:Name="Headline" FontSize="34" FontWeight="SemiBold" TextWrapping="Wrap"/>
-      <TextBlock x:Name="SubText" Foreground="#B4B4BC" FontSize="15" TextWrapping="Wrap" Margin="0,4,0,0"/>
-
-      <DockPanel Margin="0,20,0,0">
-        <Button x:Name="FolderBtn" DockPanel.Dock="Right" Content="Change folder" Margin="12,0,0,0"/>
-        <Border Background="#1B1B1F" CornerRadius="3" Padding="12,8">
-          <TextBlock x:Name="PathText" Foreground="#B4B4BC" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-        </Border>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel>
+      <DockPanel Height="52" LastChildFill="False" Margin="0,6,10,0">
+        <Ellipse x:Name="RecDot" Width="12" Height="12" Fill="#D0271F" Margin="36,0,8,0" VerticalAlignment="Center"/>
+        <TextBlock Text="REC" FontWeight="Bold" FontSize="16" VerticalAlignment="Center"/>
+        <TextBlock Text="MANHUNT 1 FIX" Foreground="#B3AD99" Margin="24,0,0,0" VerticalAlignment="Center"/>
+        <Button x:Name="CloseBtn" DockPanel.Dock="Right" Style="{StaticResource Flat}" Width="44" Height="34" FontFamily="Segoe MDL2 Assets" FontSize="10"
+                Content="&#xE8BB;" AutomationProperties.Name="Close" WindowChrome.IsHitTestVisibleInChrome="True"/>
+        <Button x:Name="MinBtn" DockPanel.Dock="Right" Style="{StaticResource Flat}" Width="44" Height="34" FontFamily="Segoe MDL2 Assets" FontSize="10"
+                Content="&#xE921;" AutomationProperties.Name="Minimize" WindowChrome.IsHitTestVisibleInChrome="True"/>
+        <TextBlock x:Name="TapeText" DockPanel.Dock="Right" Text="SP 0:00:00" FontSize="16" FontWeight="Bold" Margin="0,0,14,0" VerticalAlignment="Center"/>
       </DockPanel>
 
-      <Border Background="#1B1B1F" CornerRadius="3" Padding="18,16,18,4" Margin="0,12,0,0">
-        <StackPanel x:Name="OptionsPanel">
-          <CheckBox x:Name="ModsChk" IsChecked="True" Content="Widescreen and audio fix" Tag="Correct picture on wide screens, no endlessly looping sounds. Recommended."/>
-          <CheckBox x:Name="FrontendChk" Content="HD menu textures" Tag="Sharper 1920x1080 menu and title screens. 8 MB download."/>
-          <CheckBox x:Name="ModelsChk" Content="Fixed rat and crow models" Tag="Stops the animals from showing up pitch black."/>
-          <CheckBox x:Name="CashChk" Content="PS2 Cash texture" Tag="The player texture from the PS2 version."/>
-        </StackPanel>
-      </Border>
-      <TextBlock Foreground="#9A9AA3" FontSize="12.5" Margin="0,10,0,0" TextWrapping="Wrap"
-                 Text="Always included: the working executable and a 60 FPS cap, which keeps gates and enemy AI from breaking."/>
+      <StackPanel Margin="36,8,36,28">
+        <Grid>
+          <TextBlock Style="{StaticResource Headline}" Foreground="#B01E18" Opacity="0.8" Margin="-3,1,3,0" Text="{Binding Text, ElementName=Headline}"/>
+          <TextBlock Style="{StaticResource Headline}" Foreground="#3F7F79" Opacity="0.6" Margin="3,-1,-3,0" Text="{Binding Text, ElementName=Headline}"/>
+          <TextBlock x:Name="Headline" Style="{StaticResource Headline}" Foreground="#E8E2CF"/>
+        </Grid>
+        <TextBlock x:Name="SubText" Foreground="#C3BDA9" FontSize="14.5" TextWrapping="Wrap" Margin="0,4,0,0"/>
+        <Border x:Name="DoneBox" Background="#DDD7C4" Padding="18,12,18,14" Margin="0,16,0,0" Visibility="Collapsed">
+          <StackPanel>
+            <TextBlock Text="NOW JUST OPEN MANHUNT FROM STEAM" FontFamily="Impact" FontSize="27" Foreground="#8E1512" TextWrapping="Wrap"/>
+            <TextBlock Foreground="#1A1A14" FontSize="14.5" FontWeight="Bold" TextWrapping="Wrap" Margin="0,4,0,0"
+                       Text="You don't need this app to play. The fix stays in the game, so start it from Steam like any other game."/>
+          </StackPanel>
+        </Border>
 
-      <Grid Margin="0,20,0,0">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
-        <Button x:Name="FixBtn" Background="#C82626" Foreground="White" FontSize="18" FontWeight="SemiBold" Height="54" IsDefault="True"/>
-        <Button x:Name="PlayBtn" Grid.Column="2" FontSize="18" FontWeight="SemiBold" Height="54" Content="Play"/>
-      </Grid>
-      <ProgressBar x:Name="Bar" Height="4" Maximum="5" Margin="0,12,0,0" Background="#232328" Foreground="#C82626" BorderThickness="0" Visibility="Hidden"/>
-      <TextBlock x:Name="StepText" Foreground="#B4B4BC" FontSize="13" Margin="0,6,0,0" MinHeight="18" TextWrapping="Wrap"/>
+        <DockPanel Margin="0,18,0,0">
+          <Button x:Name="FolderBtn" DockPanel.Dock="Right" Content="Change folder" Margin="12,0,0,0"/>
+          <Border Background="#99000000" Padding="12,8">
+            <TextBlock x:Name="PathText" Foreground="#B3AD99" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+          </Border>
+        </DockPanel>
 
-      <StackPanel Orientation="Horizontal" Margin="-8,6,0,0">
-        <Button x:Name="UndoBtn" Style="{StaticResource Flat}" Content="Undo fix"/>
-        <Button x:Name="ReportBtn" Style="{StaticResource Flat}" Content="Troubleshooting report"/>
-        <Button x:Name="LogBtn" Style="{StaticResource Flat}" Content="Show details"/>
+        <Border Background="#99000000" Padding="18,16,18,4" Margin="0,12,0,0">
+          <StackPanel x:Name="OptionsPanel">
+            <CheckBox x:Name="ModsChk" IsChecked="True" Content="Widescreen and audio fix" Tag="Correct picture on wide screens, no endlessly looping sounds. Recommended."/>
+            <CheckBox x:Name="FrontendChk" Content="HD menu textures" Tag="Sharper 1920x1080 menu and title screens. 8 MB download."/>
+            <CheckBox x:Name="ModelsChk" Content="Fixed rat and crow models" Tag="Stops the animals from showing up pitch black."/>
+            <CheckBox x:Name="CashChk" Content="PS2 Cash texture" Tag="The player texture from the PS2 version."/>
+          </StackPanel>
+        </Border>
+        <TextBlock Foreground="#A19C88" FontSize="12.5" Margin="0,10,0,0" TextWrapping="Wrap"
+                   Text="Always included: the working executable and a 60 FPS cap, which keeps gates and enemy AI from breaking."/>
+
+        <Grid Margin="0,18,0,0">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <Button x:Name="FixBtn" Style="{StaticResource Torn}" IsDefault="True"/>
+          <Button x:Name="PlayBtn" Style="{StaticResource Torn}" Grid.Column="2" Content="PLAY"/>
+        </Grid>
+        <ProgressBar x:Name="Bar" Height="5" Maximum="5" Margin="0,12,0,0" Background="#26261F" Foreground="#B01E18" BorderThickness="0" Visibility="Hidden"/>
+        <TextBlock x:Name="StepText" Foreground="#C3BDA9" FontSize="13" Margin="0,6,0,0" MinHeight="18" TextWrapping="Wrap"/>
+
+        <DockPanel Margin="-8,6,0,0" LastChildFill="False">
+          <Button x:Name="UndoBtn" Style="{StaticResource Flat}" Content="Undo fix"/>
+          <Button x:Name="ReportBtn" Style="{StaticResource Flat}" Content="Troubleshooting report"/>
+          <Button x:Name="LogBtn" Style="{StaticResource Flat}" Content="Show details"/>
+          <TextBlock x:Name="DateText" DockPanel.Dock="Right" Foreground="#B3AD99" FontWeight="Bold" VerticalAlignment="Center"/>
+        </DockPanel>
+        <TextBox x:Name="LogBox" Visibility="Collapsed" Height="170" Margin="0,8,0,0" Padding="10" IsReadOnly="True" TextWrapping="Wrap"
+                 VerticalScrollBarVisibility="Auto" Background="#CC000000" Foreground="#C3BDA9" BorderThickness="0" FontSize="12.5"/>
       </StackPanel>
-      <TextBox x:Name="LogBox" Visibility="Collapsed" Height="170" Margin="0,8,0,0" Padding="10" IsReadOnly="True" TextWrapping="Wrap"
-               VerticalScrollBarVisibility="Auto" Background="#0C0C0E" Foreground="#C8C8CE" BorderThickness="0" FontFamily="Consolas" FontSize="12.5"/>
-    </StackPanel>
-  </StackPanel>
+    </StackPanel></ScrollViewer>
+
+    <!-- tape wear, drawn over everything; clicks go straight through -->
+    <Grid IsHitTestVisible="False" ClipToBounds="True">
+      <Rectangle x:Name="Static" Opacity="0.07"/>
+      <Rectangle Opacity="0.22">
+        <Rectangle.Fill><DrawingBrush TileMode="Tile" Viewport="0,0,4,4" ViewportUnits="Absolute" Viewbox="0,0,4,4" ViewboxUnits="Absolute">
+          <DrawingBrush.Drawing><GeometryDrawing Brush="Black" Geometry="M0,0 H4 V1.5 H0 Z"/></DrawingBrush.Drawing>
+        </DrawingBrush></Rectangle.Fill>
+      </Rectangle>
+      <Rectangle x:Name="Tracking" Height="46" VerticalAlignment="Top" Opacity="0.06">
+        <Rectangle.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+          <GradientStop Color="#00FFFFFF" Offset="0"/><GradientStop Color="#FFFFFF" Offset="0.8"/><GradientStop Color="#00FFFFFF" Offset="1"/>
+        </LinearGradientBrush></Rectangle.Fill>
+        <Rectangle.RenderTransform><TranslateTransform Y="150"/></Rectangle.RenderTransform>
+      </Rectangle>
+      <Border Style="{StaticResource Corner}" BorderThickness="2,2,0,0" Margin="12" HorizontalAlignment="Left" VerticalAlignment="Top"/>
+      <Border Style="{StaticResource Corner}" BorderThickness="0,2,2,0" Margin="12" HorizontalAlignment="Right" VerticalAlignment="Top"/>
+      <Border Style="{StaticResource Corner}" BorderThickness="2,0,0,2" Margin="12" HorizontalAlignment="Left" VerticalAlignment="Bottom"/>
+      <Border Style="{StaticResource Corner}" BorderThickness="0,0,2,2" Margin="12" HorizontalAlignment="Right" VerticalAlignment="Bottom"/>
+    </Grid>
+  </Grid>
 </Window>
 '@
+
+# Static noise, as a small tile that gets shifted around.
+function New-StaticBrush {
+    $pixels = New-Object byte[] (256 * 256)
+    (New-Object Random).NextBytes($pixels)
+    $image = [Windows.Media.Imaging.BitmapSource]::Create(256, 256, 96, 96, [Windows.Media.PixelFormats]::Gray8, $null, $pixels, 256)
+    $brush = New-Object Windows.Media.ImageBrush $image
+    $brush.TileMode = 'Tile'
+    $brush.ViewportUnits = 'Absolute'
+    $brush.Viewport = New-Object Windows.Rect 0, 0, 256, 256
+    return $brush
+}
+
+# Called by the timer: tape counter, date stamp, blinking light and moving static.
+function Step-Tape {
+    $ui = $script:Ui
+    $run = [DateTime]::Now - $script:TapeStart
+    $ui.TapeText.Text = 'SP {0}:{1:mm\:ss}' -f [int][Math]::Floor($run.TotalHours), $run
+    $ui.DateText.Text = [DateTime]::Now.ToString('MMM dd yyyy  HH:mm', [Globalization.CultureInfo]::InvariantCulture).ToUpper()
+    # stay still if Windows is set to show no animations
+    if (-not [Windows.SystemParameters]::ClientAreaAnimation) { return }
+    $ui.RecDot.Opacity = if ($run.Milliseconds -lt 600) { 1 } else { 0.15 }
+    $ui.Static.Fill.Viewport = New-Object Windows.Rect (Get-Random -Maximum 256), (Get-Random -Maximum 256), 256, 256
+    $span = $ui.Window.ActualHeight + 500     # the extra is a pause between passes
+    $ui.Tracking.RenderTransform.Y = ($run.TotalSeconds * 90) % $span - 46
+}
 
 function Update-Window([switch]$LoadOptions) {
     $ui = $script:Ui
@@ -672,23 +787,23 @@ function Update-Window([switch]$LoadOptions) {
     $script:Installed = $st.State -ne 'none'
     if ($script:Game) { $ui.PathText.Text = $script:Game } else { $ui.PathText.Text = 'No game folder selected' }
     $ui.PathText.ToolTip = $ui.PathText.Text
-    $ui.FixBtn.Content = 'Fix Manhunt'
+    $ui.FixBtn.Content = 'FIX MANHUNT'
     if (-not $script:Game) {
-        $ui.Headline.Text = 'Manhunt not found'
+        $ui.Headline.Text = 'MANHUNT NOT FOUND'
         $ui.SubText.Text = "It isn't in your Steam library on this PC. Install it in Steam first, or choose the game folder."
     } elseif (-not $ok) {
-        $ui.Headline.Text = 'Wrong folder'
+        $ui.Headline.Text = 'WRONG FOLDER'
         $ui.SubText.Text = "That folder isn't a Manhunt install. Choose the one that contains manhunt.exe."
     } elseif ($st.State -eq 'ok') {
-        $ui.Headline.Text = 'Fixed. Ready to play.'
-        $ui.SubText.Text = "Installed $($st.When). Changed an option? Apply the fix again."
-        $ui.FixBtn.Content = 'Apply again'
+        $ui.Headline.Text = 'FIXED. READY TO PLAY.'
+        $ui.SubText.Text = "Installed $($st.When). Only come back here to change an option or undo the fix."
+        $ui.FixBtn.Content = 'APPLY AGAIN'
     } elseif ($st.State -eq 'broken') {
-        $ui.Headline.Text = 'The fix needs repairing'
+        $ui.Headline.Text = 'THE FIX NEEDS REPAIR'
         $ui.SubText.Text = "$($st.Why) Apply the fix again to repair it."
-        $ui.FixBtn.Content = 'Repair fix'
+        $ui.FixBtn.Content = 'REPAIR FIX'
     } else {
-        $ui.Headline.Text = 'Ready to fix'
+        $ui.Headline.Text = 'READY TO FIX'
         $ui.SubText.Text = 'Manhunt was found. Pick your options and press Fix Manhunt.'
     }
     if ($LoadOptions -and $script:Installed) {
@@ -697,9 +812,10 @@ function Update-Window([switch]$LoadOptions) {
         $ui.ModelsChk.IsChecked = $st.Extras -contains 'models'
         $ui.CashChk.IsChecked = $st.Extras -contains 'cash'
     }
+    $ui.DoneBox.Visibility = if ($st.State -eq 'ok') { 'Visible' } else { 'Collapsed' }
     # the red button is whatever comes next
-    if ($st.State -eq 'ok') { $ui.PlayBtn.Background = '#C82626'; $ui.FixBtn.Background = '#232328' }
-    else { $ui.PlayBtn.Background = '#232328'; $ui.FixBtn.Background = '#C82626' }
+    if ($st.State -eq 'ok') { $ui.PlayBtn.Background = $script:Red; $ui.FixBtn.Background = $script:Dark }
+    else { $ui.PlayBtn.Background = $script:Dark; $ui.FixBtn.Background = $script:Red }
     $idle = -not $script:Job
     $ui.FixBtn.IsEnabled = $ok -and $idle
     $ui.PlayBtn.IsEnabled = $ok -and $idle
@@ -780,14 +896,28 @@ function New-Window([string]$StartDir, [string]$Cache) {
     $win = [Windows.Markup.XamlReader]::Parse($script:Xaml)
     $script:Ui = @{ Window = $win }
     foreach ($n in 'Headline', 'SubText', 'PathText', 'FolderBtn', 'OptionsPanel', 'ModsChk', 'FrontendChk', 'ModelsChk',
-        'CashChk', 'FixBtn', 'PlayBtn', 'Bar', 'StepText', 'UndoBtn', 'ReportBtn', 'LogBtn', 'LogBox', 'CloseBtn', 'MinBtn') {
+        'CashChk', 'FixBtn', 'PlayBtn', 'Bar', 'StepText', 'UndoBtn', 'ReportBtn', 'LogBtn', 'LogBox', 'CloseBtn', 'MinBtn',
+        'DoneBox', 'RecDot', 'TapeText', 'DateText', 'Static', 'Tracking') {
         $script:Ui[$n] = $win.FindName($n)
     }
     $script:Job = $null
     $script:Cache = $Cache
     if ($StartDir) { $script:Game = $StartDir } else { $script:Game = Find-GameDir }
     $icon = Join-Path (Split-Path -Parent $script:AppFile) 'manhunt1-fix.ico'
-    if (Test-Path -LiteralPath $icon) { $win.Icon = [Windows.Media.Imaging.BitmapFrame]::Create([Uri]$icon) }
+    if (Test-Path -LiteralPath $icon) {
+        # OnLoad: don't keep the file open, or updating while the app runs would fail
+        $win.Icon = [Windows.Media.Imaging.BitmapFrame]::Create([Uri]$icon, 'None', 'OnLoad')
+    }
+
+    # stay on screen: scroll when there isn't room, move up when the window grows
+    $win.MaxHeight = [Windows.SystemParameters]::WorkArea.Height
+    $win.Add_SizeChanged({
+            $area = [Windows.SystemParameters]::WorkArea
+            $w = $script:Ui.Window
+            if ($w.Top -gt $area.Top -and $w.Top + $w.ActualHeight -gt $area.Bottom) {
+                $w.Top = [Math]::Max($area.Top, $area.Bottom - $w.ActualHeight)
+            }
+        })
 
     $script:Ui.FixBtn.Add_Click({
             $chosen = @()
@@ -795,7 +925,7 @@ function New-Window([string]$StartDir, [string]$Cache) {
             if ($script:Ui.ModelsChk.IsChecked) { $chosen += 'models' }
             if ($script:Ui.CashChk.IsChecked) { $chosen += 'cash' }
             $basic = -not $script:Ui.ModsChk.IsChecked
-            Start-Work 'Starting' 'Invoke-Fix' @($script:Game, $basic, $chosen, $script:Cache) 'All done. Press Play to start Manhunt.'
+            Start-Work 'Starting' 'Invoke-Fix' @($script:Game, $basic, $chosen, $script:Cache) 'All done. You can close this app and open Manhunt from Steam.'
         })
     $script:Ui.PlayBtn.Add_Click({
             try { Start-Game $script:Game; $script:Ui.StepText.Text = 'Starting Manhunt...' }
@@ -811,7 +941,7 @@ function New-Window([string]$StartDir, [string]$Cache) {
             $dlg = New-Object Windows.Forms.FolderBrowserDialog
             $dlg.Description = 'Choose the folder that contains manhunt.exe'
             if ($script:Game) { $dlg.SelectedPath = $script:Game }
-            if ($dlg.ShowDialog() -eq 'OK') { 
+            if ($dlg.ShowDialog() -eq 'OK') {
                 $script:Game = $dlg.SelectedPath
                 $script:Ui.StepText.Text = ''
                 Update-Window -LoadOptions
@@ -825,9 +955,12 @@ function New-Window([string]$StartDir, [string]$Cache) {
         })
     $script:Timer = New-Object Windows.Threading.DispatcherTimer
     $script:Timer.Interval = [TimeSpan]::FromMilliseconds(100)
-    $script:Timer.Add_Tick({ Step-Work })
+    $script:TapeStart = [DateTime]::Now
+    $script:Ui.Static.Fill = New-StaticBrush
+    $script:Timer.Add_Tick({ Step-Work; Step-Tape })
     $script:Timer.Start()
     Update-Window -LoadOptions
+    Step-Tape
     return $win
 }
 

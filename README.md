@@ -13,7 +13,9 @@ Gets the Steam version of Manhunt (2004) working on Windows 10/11, Steam Deck, S
 powershell -c "irm https://raw.githubusercontent.com/nefariousjosiah/Manhunt-1-FIX-Linux/main/install.ps1 | iex"
 ```
 
-3. Click **Fix Manhunt**, then **Play**.
+3. Click **Fix Manhunt**.
+
+**That's it: from now on, just open Manhunt from Steam like any other game.** The fix stays in the game, so you don't need this app to play.
 
 It also adds a desktop and Start menu shortcut. Nothing else needs to be installed, and it doesn't need administrator rights.
 
@@ -27,9 +29,11 @@ It also adds a desktop and Start menu shortcut. Nothing else needs to be install
 curl -fsSL https://raw.githubusercontent.com/nefariousjosiah/Manhunt-1-FIX-Linux/main/install.sh | bash
 ```
 
-4. Click **Fix Manhunt**, then **Play Manhunt**.
+4. Click **Fix Manhunt**.
 
-After that you can play in Game Mode like normal. If you'd rather not use the command, download `manhunt1_fix_linux.py` and run `python3 manhunt1_fix_linux.py`.
+**That's it: from now on, just open Manhunt from Steam like any other game**, in Game Mode too. You don't need this app to play.
+
+If you'd rather not use the command, download `manhunt1_fix_linux.py` and run `python3 manhunt1_fix_linux.py`.
 
 ## What it fixes
 
