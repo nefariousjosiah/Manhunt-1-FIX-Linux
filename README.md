@@ -1,8 +1,8 @@
-# Manhunt 1 FIX (Windows & Linux)
+# Manhunt 1 PC FIX
 
 Gets the Steam version of Manhunt (2004) working on Windows 10/11, Steam Deck, Steam Machine and Linux.
 
-![Manhunt 1 FIX on Windows](docs/screenshot-windows.png)
+![Manhunt 1 PC FIX on Windows](docs/screenshot-windows.png)
 
 ## Install on Windows
 
@@ -10,7 +10,7 @@ Gets the Steam version of Manhunt (2004) working on Windows 10/11, Steam Deck, S
 2. Open PowerShell or Command Prompt and paste:
 
 ```bat
-powershell -c "irm https://raw.githubusercontent.com/nefariousjosiah/Manhunt-1-FIX-Linux/main/install.ps1 | iex"
+powershell -c "irm https://raw.githubusercontent.com/nefariousjosiah/Manhunt-1-PC-FIX/main/install.ps1 | iex"
 ```
 
 3. Click **Fix Manhunt**.
@@ -26,7 +26,7 @@ It also adds a desktop and Start menu shortcut. Nothing else needs to be install
 3. Open Konsole and paste:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nefariousjosiah/Manhunt-1-FIX-Linux/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/nefariousjosiah/Manhunt-1-PC-FIX/main/install.sh | bash
 ```
 
 4. Click **Fix Manhunt**.
@@ -58,7 +58,7 @@ If Steam updates or verifies the game, it puts its own `manhunt.exe` back but le
 
 ## If it still doesn't work
 
-Click **Troubleshooting report** in the app and post the report in an [issue](https://github.com/nefariousjosiah/Manhunt-1-FIX-Linux/issues). It's saved as `manhunt_report.txt` in Documents on Windows, or in your home folder on Linux.
+Click **Troubleshooting report** in the app and post the report in an [issue](https://github.com/nefariousjosiah/Manhunt-1-PC-FIX/issues). It's saved as `manhunt_report.txt` in Documents on Windows, or in your home folder on Linux.
 
 On Linux, first set Manhunt's launch options in Steam to `PROTON_LOG=1 %command%` and start the game once.
 

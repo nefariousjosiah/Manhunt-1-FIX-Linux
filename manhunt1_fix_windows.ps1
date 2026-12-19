@@ -1,8 +1,8 @@
 <#
-Manhunt 1 FIX (Windows) - gets the Steam version of Manhunt (app 12130) running
+Manhunt 1 PC FIX (Windows) - gets the Steam version of Manhunt (app 12130) running
 properly on Windows 10 and 11. Uses only what Windows already includes.
 
-https://github.com/nefariousjosiah/Manhunt-1-FIX-Linux
+https://github.com/nefariousjosiah/Manhunt-1-PC-FIX
 
 What it does
   1. Moves files from earlier fixers/mods into a backup.
@@ -44,7 +44,7 @@ Add-Type -AssemblyName System.IO.Compression
     [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 $script:AppFile = $PSCommandPath
-$script:AppName = 'Manhunt 1 FIX'
+$script:AppName = 'Manhunt 1 PC FIX'
 $script:AppId = '12130'
 $script:BackupName = '_manhunt_fix_backup'
 $script:Sink = $null
@@ -545,6 +545,9 @@ function Install-Shortcuts {
         $link.Description = 'Get the Steam version of Manhunt running on Windows'
         $link.Save()
         Say "Shortcut: $($link.FullName)"
+        # shortcut from before the app was renamed
+        $old = Join-Path ([Environment]::GetFolderPath($folder)) 'Manhunt 1 FIX.lnk'
+        if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Force }
     }
 }
 
@@ -559,7 +562,7 @@ $script:Dark = '#26261F'
 $script:Xaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Manhunt 1 FIX" Width="800" SizeToContent="Height" ResizeMode="CanMinimize"
+        Title="Manhunt 1 PC FIX" Width="800" SizeToContent="Height" ResizeMode="CanMinimize"
         WindowStartupLocation="CenterScreen" WindowStyle="None" Background="#0D0E0B"
         BorderBrush="#3A392F" BorderThickness="1" FontFamily="Consolas" FontSize="14"
         Foreground="#DDD7C4" UseLayoutRounding="True">
@@ -671,7 +674,7 @@ $script:Xaml = @'
       <DockPanel Height="52" LastChildFill="False" Margin="0,6,10,0">
         <Ellipse x:Name="RecDot" Width="12" Height="12" Fill="#D0271F" Margin="36,0,8,0" VerticalAlignment="Center"/>
         <TextBlock Text="REC" FontWeight="Bold" FontSize="16" VerticalAlignment="Center"/>
-        <TextBlock Text="MANHUNT 1 FIX" Foreground="#B3AD99" Margin="24,0,0,0" VerticalAlignment="Center"/>
+        <TextBlock Text="MANHUNT 1 PC FIX" Foreground="#B3AD99" Margin="24,0,0,0" VerticalAlignment="Center"/>
         <Button x:Name="CloseBtn" DockPanel.Dock="Right" Style="{StaticResource Flat}" Width="44" Height="34" FontFamily="Segoe MDL2 Assets" FontSize="10"
                 Content="&#xE8BB;" AutomationProperties.Name="Close" WindowChrome.IsHitTestVisibleInChrome="True"/>
         <Button x:Name="MinBtn" DockPanel.Dock="Right" Style="{StaticResource Flat}" Width="44" Height="34" FontFamily="Segoe MDL2 Assets" FontSize="10"

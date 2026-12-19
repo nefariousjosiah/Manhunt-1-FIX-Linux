@@ -1,6 +1,6 @@
-# Manhunt 1 FIX (Windows) - one-command installer. Works from PowerShell and Command Prompt:
+# Manhunt 1 PC FIX (Windows) - one-command installer. Works from PowerShell and Command Prompt:
 #
-#   powershell -c "irm https://raw.githubusercontent.com/nefariousjosiah/Manhunt-1-FIX-Linux/main/install.ps1 | iex"
+#   powershell -c "irm https://raw.githubusercontent.com/nefariousjosiah/Manhunt-1-PC-FIX/main/install.ps1 | iex"
 #
 # Puts the app in %LOCALAPPDATA%\manhunt1-fix, adds Start menu and desktop
 # shortcuts, then opens it. No administrator rights needed.
@@ -11,11 +11,11 @@ function Install-Manhunt1Fix([string]$LocalCopy) {
     [Net.ServicePointManager]::SecurityProtocol =
         [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-    $url = 'https://raw.githubusercontent.com/nefariousjosiah/Manhunt-1-FIX-Linux/main/manhunt1_fix_windows.ps1'
+    $url = 'https://raw.githubusercontent.com/nefariousjosiah/Manhunt-1-PC-FIX/main/manhunt1_fix_windows.ps1'
     $dest = Join-Path $env:LOCALAPPDATA 'manhunt1-fix'
     $app = Join-Path $dest 'manhunt1_fix_windows.ps1'
 
-    Write-Host '== Manhunt 1 FIX (Windows) installer =='
+    Write-Host '== Manhunt 1 PC FIX (Windows) installer =='
     [void][IO.Directory]::CreateDirectory($dest)
     if ($LocalCopy) {
         Write-Host "Copying from $LocalCopy"
@@ -30,7 +30,7 @@ function Install-Manhunt1Fix([string]$LocalCopy) {
     & $exe -NoProfile -ExecutionPolicy Bypass -File $app -InstallShortcut
     if ($LASTEXITCODE -ne 0) { throw 'Could not create the shortcuts.' }
 
-    Write-Host 'Opening Manhunt 1 FIX...'
+    Write-Host 'Opening Manhunt 1 PC FIX...'
     Start-Process $exe -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$app`""
 }
 
