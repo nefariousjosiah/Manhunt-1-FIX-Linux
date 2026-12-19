@@ -1,23 +1,6 @@
 # Manhunt 1 PC FIX
 
-Gets the Steam version of Manhunt (2004) working on Windows 10/11, Steam Deck, Steam Machine and Linux.
-
-![Manhunt 1 PC FIX on Windows](docs/screenshot-windows.png)
-
-## Install on Windows
-
-1. Install Manhunt from Steam.
-2. Open PowerShell or Command Prompt and paste:
-
-```bat
-powershell -c "irm https://raw.githubusercontent.com/nefariousjosiah/Manhunt-1-PC-FIX/main/install.ps1 | iex"
-```
-
-3. Click **Fix Manhunt**.
-
-**That's it: from now on, just open Manhunt from Steam like any other game.** The fix stays in the game, so you don't need this app to play.
-
-It also adds a desktop and Start menu shortcut. Nothing else needs to be installed, and it doesn't need administrator rights.
+Gets the Steam version of Manhunt (2004) working on Steam Deck, Steam Machine and Linux.
 
 ## Install on Steam Deck and Linux
 
@@ -46,9 +29,9 @@ Optional extras: HD menu textures, fixed rat/crow models, PS2 Cash texture.
 
 ## Why Linux needed extra setup
 
-ermaccer's [Manhunt.Fixer](https://github.com/ermaccer/Manhunt.Fixer) is great on Windows, and this project builds on the same mods. Linux runs the game through Proton, which handles two of its files differently: the `d3d8.dll` for the 60 FPS cap can stop the game from booting, and the `ddraw.dll` that loads the widescreen and audio fixes is ignored by default. Some people have got it running on a Steam Deck by adding a launch option in Steam by hand.
+This project builds on the same mods as ermaccer's [Manhunt.Fixer](https://github.com/ermaccer/Manhunt.Fixer). Linux runs the game through Proton, which handles two of that fixer's files differently: the `d3d8.dll` for the 60 FPS cap can stop the game from booting, and the `ddraw.dll` that loads the widescreen and audio fixes is ignored by default. Some people have got it running on a Steam Deck by adding a launch option in Steam by hand.
 
-This fix does that setup for you. Each system gets its own FPS cap: the `d3d8.dll` wrapper on Windows, and DXVK's limiter (`dxvk.conf`) on Linux, where the fix also tells Proton to load the mod loader from the game folder. Both use the working exe Steam ships (`testapp.exe`).
+This fix does that setup for you. It caps the game at 60 FPS with DXVK's limiter (`dxvk.conf`), tells Proton to load the mod loader from the game folder, and uses the working exe Steam ships (`testapp.exe`).
 
 ## Undo
 
@@ -58,9 +41,9 @@ If Steam updates or verifies the game, it puts its own `manhunt.exe` back but le
 
 ## If it still doesn't work
 
-Click **Troubleshooting report** in the app and post the report in an [issue](https://github.com/nefariousjosiah/Manhunt-1-PC-FIX/issues). It's saved as `manhunt_report.txt` in Documents on Windows, or in your home folder on Linux.
+Click **Troubleshooting report** in the app and post the report in an [issue](https://github.com/nefariousjosiah/Manhunt-1-PC-FIX/issues). It's saved as `manhunt_report.txt` in your home folder.
 
-On Linux, first set Manhunt's launch options in Steam to `PROTON_LOG=1 %command%` and start the game once.
+First set Manhunt's launch options in Steam to `PROTON_LOG=1 %command%` and start the game once.
 
 ## Credits
 
