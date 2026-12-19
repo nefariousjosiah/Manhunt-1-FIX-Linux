@@ -78,14 +78,14 @@ URL_PS2CASH = "https://github.com/ermaccer/Manhunt.Fixer/raw/master/ps2cash.zip"
 
 # key -> (label, description, url)
 EXTRAS = {
-    "frontend": ("Widescreen menu textures",
-                 "Sharper 1920x1080 menu and title screens (8 MB download).",
+    "frontend": ("HD menu textures",
+                 "Sharper 1920x1080 menu and title screens. 8 MB download.",
                  URL_FRONTEND),
-    "models": ("Fixed rat & crow models",
-               "Fixes animals that render pitch black.",
+    "models": ("Fixed rat and crow models",
+               "Stops the animals from showing up pitch black.",
                URL_GMODELS),
-    "cash": ("PS2 player texture",
-             "Uses the PS2 version's texture for Cash.",
+    "cash": ("PS2 Cash texture",
+             "The player texture from the PS2 version.",
              URL_PS2CASH),
 }
 
@@ -137,6 +137,7 @@ def warn(msg):
 # file helpers
 # --------------------------------------------------------------------------- #
 
+
 def ci_path(base, *parts):
     """Resolve base/parts case-insensitively (Linux filesystems are
     case-sensitive, Windows games are not). Returns the real path or None."""
@@ -165,6 +166,20 @@ def remove_path(path):
         os.remove(path)
 
 
+def restore_item(src, dst):
+    """Copy a backed-up file or folder back. Folders are merged, so files the
+    user added in the meantime survive."""
+    if os.path.isdir(src) and not os.path.islink(src):
+        os.makedirs(dst, exist_ok=True)
+        for name in os.listdir(src):
+            restore_item(os.path.join(src, name), ci_path(dst, name) or os.path.join(dst, name))
+    else:
+        if os.path.lexists(dst):
+            remove_path(dst)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copy2(src, dst, follow_symlinks=False)
+
+
 def sha1(path):
     h = hashlib.sha1()
     with open(path, "rb") as f:
@@ -185,6 +200,7 @@ def open_with_system(target):
 # --------------------------------------------------------------------------- #
 # locating the game and its Proton prefix
 # --------------------------------------------------------------------------- #
+
 
 def steam_roots():
     home = os.path.expanduser("~")
@@ -268,6 +284,39 @@ def game_is_running():
         return False
 
 
+def proton_is_open(prefix):
+    """Is Manhunt's wineserver still alive? It lingers for a few seconds after the
+    game quits and then writes user.reg, which would undo our edit."""
+    if not prefix or not sys.platform.startswith("linux"):
+        return False
+    marker = ("/compatdata/" + APP_ID).encode()
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            with open("/proc/%s/comm" % pid) as f:
+                if not f.read().startswith("wineserver"):
+                    continue
+            with open("/proc/%s/environ" % pid, "rb") as f:
+                if marker in f.read():
+                    return True
+        except OSError:
+            continue  # the process ended, or belongs to another user
+    return False
+
+
+def wait_until_closed(prefix, seconds=30):
+    if game_is_running():
+        raise FixError("Manhunt is running. Quit the game first.")
+    if proton_is_open(prefix):
+        say("Waiting for Proton to close...")
+        for _ in range(seconds):
+            time.sleep(1)
+            if not proton_is_open(prefix):
+                return
+        raise FixError("Proton is still running for Manhunt. Press Stop in Steam, then try again.")
+
+
 def check_target(game, prefix):
     if not game:
         raise FixError("Couldn't find Manhunt in any Steam library. Is it installed? "
@@ -281,6 +330,7 @@ def check_target(game, prefix):
 # --------------------------------------------------------------------------- #
 # backup / manifest so everything can be undone
 # --------------------------------------------------------------------------- #
+
 
 class Backup:
     """Keeps the *first* version of every file this tool replaces or removes
@@ -322,10 +372,11 @@ class Backup:
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         if keep_copy:
             shutil.copy2(path, dest)
-        else:
-            shutil.move(path, dest)
+        # listed before it moves, so a rollback knows about it whatever happens next
         self.data["moved"].append(rel)
         self.save()
+        if not keep_copy:
+            shutil.move(path, dest)
 
     def added(self, path):
         rel = self.rel(path)
@@ -351,17 +402,20 @@ class Backup:
         # deepest paths first, so files inside folders we created go before the folder
         for rel in sorted(self.data["added"], key=lambda r: -r.count("/")):
             p = os.path.join(self.game, *rel.split("/"))
-            if os.path.lexists(p):
-                remove_path(p)
+            if os.path.isdir(p) and not os.path.islink(p):
+                if os.listdir(p):
+                    say("  kept      %s/ (it has files you added)" % rel)
+                else:
+                    os.rmdir(p)
+                    say("  removed   %s/" % rel)
+            elif os.path.lexists(p):
+                os.remove(p)
                 say("  removed   " + rel)
         for rel in self.data["moved"]:
             src = self._store(rel)
-            dst = os.path.join(self.game, *rel.split("/"))
             if os.path.lexists(src):
-                if os.path.lexists(dst):
-                    remove_path(dst)
-                os.makedirs(os.path.dirname(dst), exist_ok=True)
-                shutil.move(src, dst)
+                parts = rel.split("/")
+                restore_item(src, ci_path(self.game, *parts) or os.path.join(self.game, *parts))
                 say("  restored  " + rel)
         for reg_file, section, name, old_value in self.data["registry"]:
             if not os.path.isfile(reg_file):
@@ -516,6 +570,7 @@ def pe_clear_flags(path):
 # downloads
 # --------------------------------------------------------------------------- #
 
+
 def fetch_zip(url, cache_dir=None):
     name = url.rsplit("/", 1)[-1]
     if cache_dir:
@@ -559,15 +614,16 @@ def place_file(game, bk, rel_path, data):
     target = ci_path(cur, parts[-1]) or os.path.join(cur, parts[-1])
     if os.path.lexists(target):
         bk.take(target)
+    bk.added(target)
     with open(target, "wb") as f:
         f.write(data)
-    bk.added(target)
     return target
 
 
 # --------------------------------------------------------------------------- #
 # steps
 # --------------------------------------------------------------------------- #
+
 
 def clean_old_mods(game, bk):
     moved = []
@@ -599,8 +655,8 @@ def fix_executable(game, bk):
         if exe:
             bk.take(exe)
         exe = os.path.join(game, "manhunt.exe")
-        shutil.copy2(testapp, exe)
         bk.added(exe)
+        shutil.copy2(testapp, exe)
         say("  manhunt.exe <- testapp.exe (original manhunt.exe kept in backup)")
     elif exe:
         say("  using existing manhunt.exe (testapp.exe already swapped in earlier)")
@@ -621,39 +677,47 @@ def fix_executable(game, bk):
         say("  ASLR/DEP flags already cleared")
 
 
-def install_core_mods(game, bk, ws, af):
-    scripts = os.path.join(game, "scripts")
-    os.makedirs(scripts, exist_ok=True)
-    bk.added(scripts)
-    files = {
+def core_files(ws, af):
+    """Files of the ASI loader, Widescreen Fix and AudioFix: path -> contents."""
+    return {
         "ddraw.dll": zip_member(ws, "dinput8.dll"),  # Ultimate ASI Loader
         "scripts/Manhunt.WidescreenFix.asi": zip_member(ws, "scripts/Manhunt.WidescreenFix.asi"),
         "scripts/Manhunt.WidescreenFix.ini": zip_member(ws, "scripts/Manhunt.WidescreenFix.ini"),
         "scripts/AudioFix.asi": zip_member(af, "AudioFix.asi"),
     }
-    for rel, data in files.items():
-        place_file(game, bk, rel, data)
-        say("  installed " + rel)
 
 
-def install_extra(game, bk, key, zf):
-    if key == "frontend":
-        prefix = "manhunt.widescreenfrontend/"
-        count = 0
-        for info in zf.infolist():
-            name = info.filename.replace("\\", "/")
-            if info.is_dir() or not name.lower().startswith(prefix):
-                continue
-            place_file(game, bk, name[len(prefix):], zf.read(info))
-            count += 1
-        say("  installed widescreen menu textures (%d files)" % count)
-    elif key == "models":
-        place_file(game, bk, "levels/global/pak/gmodelspc.dff", zip_member(zf, "gmodels_fix.dff"))
-        place_file(game, bk, "levels/global/pak/gmodelspc.txd", zip_member(zf, "gmodels_fix.txd"))
-        say("  installed fixed rat & crow models")
-    elif key == "cash":
-        place_file(game, bk, "levels/global/charpak/cash_pc.txd", zip_member(zf, "ps2cash.txd"))
-        say("  installed PS2 player texture")
+def extra_files(key, zf):
+    """Files of one optional extra: path -> contents."""
+    if key == "models":
+        return {"levels/global/pak/gmodelspc.dff": zip_member(zf, "gmodels_fix.dff"),
+                "levels/global/pak/gmodelspc.txd": zip_member(zf, "gmodels_fix.txd")}
+    if key == "cash":
+        return {"levels/global/charpak/cash_pc.txd": zip_member(zf, "ps2cash.txd")}
+    prefix = "manhunt.widescreenfrontend/"
+    files = {}
+    for info in zf.infolist():
+        name = info.filename.replace("\\", "/")
+        if not info.is_dir() and name.lower().startswith(prefix):
+            files[name[len(prefix):]] = zf.read(info)
+    if not files:
+        raise FixError("The menu textures archive has an unexpected layout.")
+    return files
+
+
+def user_scripts(game, bk):
+    """Plugins and settings the user put in scripts/ after the last fix."""
+    found = {}
+    base = ci_path(game, "scripts")
+    if not bk.exists() or not base:
+        return found
+    for folder, _, names in os.walk(base):
+        for name in names:
+            path = os.path.join(folder, name)
+            if not bk._is_known(bk.rel(path)) or name.lower().endswith(".ini"):
+                with open(path, "rb") as f:
+                    found[bk.rel(path)] = f.read()
+    return found
 
 
 def write_dxvk_conf(game, bk):
@@ -676,48 +740,78 @@ def set_wine_override(prefix, bk):
 # top-level actions (shared by terminal and app window)
 # --------------------------------------------------------------------------- #
 
+
 def run_fix(game, prefix, minimal=False, extras=(), cache_dir=None):
     """Apply the fix. Returns True if the Steam launch-options fallback is needed."""
     check_target(game, prefix)
-    if game_is_running():
-        raise FixError("Manhunt is running. Quit the game first.")
     unknown = [e for e in extras if e not in EXTRAS]
     if unknown:
         raise FixError("Unknown extra(s): %s. Choose from: %s" % (", ".join(unknown), ", ".join(EXTRAS)))
+    wait_until_closed(prefix)
 
     say("Manhunt folder: " + game)
     say("Proton prefix:  " + (prefix or "(not created yet)"))
 
-    # download everything first, so a network problem changes nothing
+    # download and check everything first, so a problem there changes nothing
     say("\n[1/6] Downloading")
-    zips = {}
+    mods = {}
     if not minimal:
-        zips["ws"] = fetch_zip(URL_WIDESCREEN, cache_dir)
-        zips["af"] = fetch_zip(URL_AUDIOFIX, cache_dir)
-    for key in extras:
-        zips[key] = fetch_zip(EXTRAS[key][2], cache_dir)
-    if not zips:
+        mods = core_files(fetch_zip(URL_WIDESCREEN, cache_dir), fetch_zip(URL_AUDIOFIX, cache_dir))
+    extra_sets = {key: extra_files(key, fetch_zip(EXTRAS[key][2], cache_dir)) for key in extras}
+    if not mods and not extra_sets:
         say("  nothing to download")
 
-    bk = Backup(game)
+    previous = bk = Backup(game)
+    mine = user_scripts(game, bk)
     if bk.exists():
         say("\n      Undoing the previous run first, so options can be changed")
         bk.restore()
         bk = Backup(game)
 
+    try:
+        bk.save()
+        needs_launch_options = _apply(game, prefix, bk, mods, extra_sets)
+        for rel, data in mine.items():
+            if previous._is_known(rel) and rel not in mods:
+                continue  # settings of a mod that is no longer selected
+            path = os.path.join(game, *rel.split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(data)
+            say("  kept your " + rel)
+        bk.data["options"] = {"minimal": bool(minimal), "extras": list(extras)}
+        bk.data["exe_sha1"] = sha1(ci_path(game, "manhunt.exe"))
+        bk.save()
+    except Exception as e:  # noqa: BLE001 - never leave the game half changed
+        say("\nSomething failed, putting the original files back")
+        bk.restore()
+        raise FixError("%s\n\nThe original game files were put back." % e) from e
+
+    say("\nDone! Open Manhunt from Steam like any other game (Game Mode is fine).")
+    say("Backup of everything changed: " + bk.root)
+    say("\nIf it still doesn't boot:")
+    say("  1. Try again without the widescreen and audio fix to see if a mod is the problem.")
+    say("  2. Set Manhunt's Launch Options to  %s  and start the game once." % LAUNCH_OPTIONS_LOG)
+    say("  3. Save a report and send ~/manhunt_report.txt.")
+    return needs_launch_options
+
+
+def _apply(game, prefix, bk, mods, extra_sets):
     say("\n[2/6] Cleaning up files from earlier fixers")
     clean_old_mods(game, bk)
     say("\n[3/6] Fixing the executable")
     fix_executable(game, bk)
-    say("\n[4/6] 60 FPS cap")
+    say("\n[4/6] Setting the 60 FPS cap")
     write_dxvk_conf(game, bk)
 
     needs_launch_options = False
-    if minimal:
-        say("\n[5/6] Skipping widescreen/audio mods (minimal mode)")
+    if not mods:
+        say("\n[5/6] Skipping widescreen/audio mods")
     else:
         say("\n[5/6] Installing ASI loader, Widescreen Fix and AudioFix")
-        install_core_mods(game, bk, zips["ws"], zips["af"])
+        for rel, data in mods.items():
+            place_file(game, bk, rel, data)
+            say("  installed " + rel)
         if prefix:
             set_wine_override(prefix, bk)
         else:
@@ -727,34 +821,25 @@ def run_fix(game, prefix, minimal=False, extras=(), cache_dir=None):
             warn("Steam > Manhunt > Properties > Launch Options to:")
             warn("    " + LAUNCH_OPTIONS_FALLBACK)
 
-    say("\n[6/6] Extras")
-    if extras:
-        for key in extras:
-            install_extra(game, bk, key, zips[key])
-    else:
+    say("\n[6/6] Installing extras")
+    for key, files in extra_sets.items():
+        for rel, data in files.items():
+            place_file(game, bk, rel, data)
+        say("  installed %s (%d files)" % (EXTRAS[key][0], len(files)))
+    if not extra_sets:
         say("  none selected")
-
-    bk.data["options"] = {"minimal": bool(minimal), "extras": list(extras)}
-    bk.save()
-    say("\nDone! Start Manhunt from Steam (Game Mode is fine).")
-    say("Backup of everything changed: " + bk.root)
-    say("\nIf it still doesn't boot:")
-    say("  1. Try again with only the basic fixes (minimal mode) to see if a mod is the problem.")
-    say("  2. Set Manhunt's Launch Options to  %s  and start the game once." % LAUNCH_OPTIONS_LOG)
-    say("  3. Save a report and send ~/manhunt_report.txt.")
     return needs_launch_options
 
 
 def run_restore(game):
     check_target(game, None)
-    if game_is_running():
-        raise FixError("Manhunt is running. Quit the game first.")
     bk = Backup(game)
     if not bk.exists():
         raise FixError("Nothing to undo: no backup found in %s." % bk.root)
+    wait_until_closed(find_prefix(game))
     say("Restoring files from " + bk.root)
     bk.restore()
-    say("\nDone. The game folder is back the way it was before this tool ran.")
+    say("\nDone. The original files are back.")
 
 
 def run_report(game, prefix):
@@ -846,21 +931,35 @@ def run_report(game, prefix):
     return out
 
 
-def fix_status(game):
-    """Is the fix installed in `game`, and with which options?"""
+def fix_status(game, prefix=None):
+    """state: none, ok, or broken (the fix ran, but something changed since)."""
+    st = {"state": "none", "when": "", "why": "", "minimal": False, "extras": []}
     if not looks_like_manhunt(game):
-        return {"installed": False}
+        return st
     bk = Backup(game)
     if not bk.exists():
-        return {"installed": False}
-    opts = bk.data.get("options") or {}
-    return {
-        "installed": True,
-        "when": (bk.data.get("created") or "").replace("T", " ")[:16],
-        # manifests from older versions have no options: infer from the files
-        "minimal": opts.get("minimal", not ci_path(game, "ddraw.dll")),
-        "extras": opts.get("extras", []),
-    }
+        return st
+    st["state"] = "ok"
+    st["when"] = (bk.data.get("created") or "").replace("T", " ")[:16]
+    opts = bk.data.get("options")
+    if not opts:  # written last, so a run that stopped early has none
+        st.update(state="broken", why="The last run did not finish.")
+        return st
+    st["minimal"], st["extras"] = opts["minimal"], opts["extras"]
+
+    need = ["manhunt.exe", "dxvk.conf"]
+    if not st["minimal"]:
+        need += ["ddraw.dll", "scripts/Manhunt.WidescreenFix.asi", "scripts/AudioFix.asi"]
+    missing = [n for n in need if not ci_path(game, *n.split("/"))]
+    exe_sha1 = bk.data.get("exe_sha1")  # v1.0.0 did not record it
+    if missing:
+        st.update(state="broken", why="Missing: %s." % ", ".join(missing))
+    elif exe_sha1 and exe_sha1 != sha1(ci_path(game, "manhunt.exe")):
+        st.update(state="broken", why="Steam replaced manhunt.exe (an update or file check).")
+    elif prefix and bk.data["registry"] and reg_get_value(
+            os.path.join(prefix, "user.reg"), REG_OVERRIDES, "ddraw") != "native,builtin":
+        st.update(state="broken", why="Manhunt's Proton settings were reset.")
+    return st
 
 
 def launch_game():
@@ -907,6 +1006,7 @@ def install_shortcut():
 # app window (tkinter)
 # --------------------------------------------------------------------------- #
 
+
 def tk_available():
     try:
         import tkinter  # noqa: F401
@@ -927,115 +1027,123 @@ def run_tk_app(cache_dir=None):
     from tkinter import filedialog, messagebox, ttk
 
     global _sink
+    # same look as the Windows app
+    bg, panel, raised = "#121214", "#1b1b1f", "#232328"
+    white, soft, dim, red = "#ececee", "#b4b4bc", "#9a9aa3", "#c82626"
+
     root = tk.Tk()
     root.title(APP_NAME)
-    root.minsize(780, 520)
+    root.configure(background=bg)
+    root.minsize(760, 560)
 
-    # Bigger, TV/handheld-friendly text and buttons.
-    base = tkfont.nametofont("TkDefaultFont")
-    family = base.cget("family")
-    size = max(11, abs(int(base.cget("size"))) + 2)
-    for name in ("TkDefaultFont", "TkTextFont", "TkMenuFont", "TkHeadingFont", "TkCaptionFont"):
-        try:
-            tkfont.nametofont(name).configure(size=size)
-        except tk.TclError:
-            pass
+    family = tkfont.nametofont("TkDefaultFont").cget("family")
     style = ttk.Style(root)
-    style.configure("TButton", padding=(12, 6))
-    style.configure("Big.TButton", font=(family, size + 3, "bold"), padding=(28, 12))
-    style.configure("Title.TLabel", font=(family, size + 10, "bold"))
-    style.configure("Sub.TLabel", foreground="#555555")
-    style.configure("Good.TLabel", foreground="#1a7f37", font=(family, size + 2, "bold"))
-    style.configure("Bad.TLabel", foreground="#c62828", font=(family, size + 2, "bold"))
-    style.configure("Todo.TLabel", foreground="#b26a00", font=(family, size + 2, "bold"))
+    style.theme_use("clam")  # the one built-in theme whose colours can all be changed
+    style.configure(".", background=bg, foreground=white, font=(family, 11), borderwidth=0,
+                    focuscolor=white, troughcolor=raised)
+    style.configure("Panel.TFrame", background=panel)
+    style.configure("Head.TLabel", font=(family, 24, "bold"))
+    style.configure("Sub.TLabel", foreground=soft, font=(family, 12))
+    style.configure("Dim.TLabel", foreground=dim, font=(family, 10))
+    style.configure("PanelDim.TLabel", background=panel, foreground=dim, font=(family, 10))
+    style.configure("Path.TLabel", background=panel, foreground=soft, padding=(12, 8))
+
+    def button_style(name, color, text_color, hover, **extra):
+        style.configure(name, background=color, foreground=text_color, relief="flat",
+                        bordercolor=color, lightcolor=color, darkcolor=color, **extra)
+        style.map(name, background=[("disabled", raised), ("active", hover)],
+                  foreground=[("disabled", "#66666e")],
+                  bordercolor=[("focus", white), ("disabled", raised)],
+                  lightcolor=[("disabled", raised)], darkcolor=[("disabled", raised)])
+
+    big = {"font": (family, 14, "bold"), "padding": (28, 14)}
+    button_style("TButton", raised, white, "#303036", padding=(14, 7))
+    button_style("Red.TButton", red, "#ffffff", "#a81f1f", **big)
+    button_style("Big.TButton", raised, white, "#303036", **big)
+    button_style("Flat.TButton", bg, soft, raised, padding=(8, 6), font=(family, 10))
+    style.configure("TCheckbutton", background=panel, foreground=white, indicatorsize=18,
+                    indicatorbackground=raised, indicatorforeground="#ffffff", padding=(0, 2))
+    style.map("TCheckbutton", background=[("active", panel)],
+              foreground=[("disabled", "#66666e")],
+              indicatorbackground=[("selected", red)])
+    style.configure("Red.Horizontal.TProgressbar", background=red, troughcolor=raised,
+                    bordercolor=bg, lightcolor=red, darkcolor=red, thickness=4)
 
     log_q = queue.Queue()
     done_q = queue.Queue()  # worker thread -> UI thread (Tk calls must stay on the UI thread)
     _sink = log_q.put
     state = {"game": find_game_dir(), "prefix": None, "busy": False,
-             "installed": False, "opts_open": False, "log_open": False}
+             "installed": False, "log_open": False}
 
-    outer = ttk.Frame(root, padding=18)
+    outer = ttk.Frame(root, padding=(28, 22, 28, 18))
     outer.pack(fill="both", expand=True)
-    ttk.Label(outer, text=APP_NAME, style="Title.TLabel").pack(anchor="w")
-    ttk.Label(outer, text="Get the Steam version of Manhunt running on Steam Machine, "
-                          "Steam Deck and Linux.", style="Sub.TLabel").pack(anchor="w", pady=(0, 12))
 
-    # --- status card -----------------------------------------------------
-    card = ttk.LabelFrame(outer, text=" Status ", padding=12)
-    card.pack(fill="x")
-    rows = {}
-    for key in ("game", "proton", "fix"):
-        f = ttk.Frame(card)
-        f.pack(fill="x", pady=3)
-        icon = ttk.Label(f, width=2)
-        icon.pack(side="left", anchor="n")
-        txt = ttk.Label(f, wraplength=660, justify="left")
-        txt.pack(side="left", fill="x")
-        rows[key] = (icon, txt)
+    head_var, sub_var = tk.StringVar(), tk.StringVar()
+    ttk.Label(outer, textvariable=head_var, style="Head.TLabel").pack(anchor="w")
+    sub = ttk.Label(outer, textvariable=sub_var, style="Sub.TLabel", justify="left", wraplength=700)
+    sub.pack(anchor="w", pady=(4, 0))
 
-    def set_row(key, kind, message):
-        icon, txt = rows[key]
-        glyph, style_name = {"good": ("✔", "Good.TLabel"), "bad": ("✖", "Bad.TLabel"),
-                             "todo": ("●", "Todo.TLabel")}[kind]
-        icon.configure(text=glyph, style=style_name)
-        txt.configure(text=message)
+    # --- game folder ------------------------------------------------------
+    folder_row = ttk.Frame(outer)
+    folder_row.pack(fill="x", pady=(18, 0))
+    folder_btn = ttk.Button(folder_row, text="Change folder")
+    folder_btn.pack(side="right", padx=(12, 0))
+    path_var = tk.StringVar()
+    ttk.Label(folder_row, textvariable=path_var, style="Path.TLabel", width=20).pack(
+        side="left", fill="x", expand=True)
 
-    # --- big buttons -----------------------------------------------------
+    # --- options ------------------------------------------------------------
+    opts = ttk.Frame(outer, style="Panel.TFrame", padding=(18, 12))
+    opts.pack(fill="x", pady=(12, 0))
+    checks = []
+
+    def option(label, desc, value):
+        var = tk.BooleanVar(value=value)
+        check = ttk.Checkbutton(opts, text=label, variable=var)
+        check.pack(anchor="w")
+        ttk.Label(opts, text=desc, style="PanelDim.TLabel").pack(anchor="w", padx=(26, 0), pady=(0, 7))
+        checks.append(check)
+        return var
+
+    mods_var = option("Widescreen and audio fix",
+                      "Correct picture on wide screens, no endlessly looping sounds. Recommended.", True)
+    extra_vars = {key: option(label, desc, False) for key, (label, desc, _) in EXTRAS.items()}
+    ttk.Label(outer, style="Dim.TLabel", justify="left", wraplength=700,
+              text="Always included: the working executable and a 60 FPS cap, which keeps gates "
+                   "and enemy AI from breaking.").pack(anchor="w", pady=(10, 0))
+
+    # --- main buttons -------------------------------------------------------
     actions = ttk.Frame(outer)
-    actions.pack(fill="x", pady=(16, 6))
-    fix_btn = ttk.Button(actions, text="Fix Manhunt", style="Big.TButton")
-    fix_btn.pack(side="left")
-    play_btn = ttk.Button(actions, text="▶  Play Manhunt", style="Big.TButton", command=launch_game)
-    play_btn.pack(side="left", padx=12)
+    actions.pack(fill="x", pady=(16, 0))
+    actions.columnconfigure(0, weight=2, uniform="a")
+    actions.columnconfigure(1, weight=1, uniform="a")
+    fix_btn = ttk.Button(actions, text="Fix Manhunt", style="Red.TButton")
+    fix_btn.grid(row=0, column=0, sticky="ew", padx=(0, 6))
+    play_btn = ttk.Button(actions, text="Play", style="Big.TButton")
+    play_btn.grid(row=0, column=1, sticky="ew", padx=(6, 0))
 
-    status_var = tk.StringVar(value="")
-    ttk.Label(outer, textvariable=status_var, style="Sub.TLabel").pack(anchor="w", pady=(6, 0))
-    # the bar is only shown while something is running (an idle indeterminate
-    # bar leaves a stray block behind)
-    progbox = ttk.Frame(outer, height=14)
-    progbox.pack(fill="x", pady=(2, 10))
+    # the bar is only shown while something is running
+    progbox = ttk.Frame(outer, height=6)
+    progbox.pack(fill="x", pady=(10, 0))
     progbox.pack_propagate(False)
-    prog = ttk.Progressbar(progbox, mode="indeterminate")
-
-    # --- options (hidden until asked for) -----------------------------------
-    opt_btn = ttk.Button(outer, text="▸  Options")
-    opt_btn.pack(anchor="w")
-    opts = ttk.Frame(outer, padding=(22, 4, 0, 6))
-    mods_var = tk.BooleanVar(value=True)
-    ttk.Checkbutton(opts, text="Widescreen fix + audio looping fix (recommended)",
-                    variable=mods_var).pack(anchor="w", pady=2)
-    ttk.Label(opts, text="Extras:", style="Sub.TLabel").pack(anchor="w", pady=(8, 0))
-    extra_vars = {}
-    for key, (label, desc, _) in EXTRAS.items():
-        v = tk.BooleanVar(value=False)
-        extra_vars[key] = v
-        ttk.Checkbutton(opts, text="%s  -  %s" % (label, desc), variable=v).pack(anchor="w", pady=1)
-    ttk.Label(opts, text="Changes here take effect when you press Fix / Re-apply fix.",
-              style="Sub.TLabel").pack(anchor="w", pady=(6, 0))
-
-    def toggle_opts():
-        state["opts_open"] = not state["opts_open"]
-        if state["opts_open"]:
-            opts.pack(fill="x", after=opt_btn)
-            opt_btn.configure(text="▾  Options")
-        else:
-            opts.pack_forget()
-            opt_btn.configure(text="▸  Options")
-    opt_btn.configure(command=toggle_opts)
+    prog = ttk.Progressbar(progbox, style="Red.Horizontal.TProgressbar", maximum=6)
+    status_var = tk.StringVar()
+    ttk.Label(outer, textvariable=status_var, style="Dim.TLabel", justify="left",
+              wraplength=700).pack(anchor="w", pady=(4, 0))
 
     # --- tools row ---------------------------------------------------------
     tools = ttk.Frame(outer)
-    tools.pack(fill="x", pady=(10, 0))
-    folder_btn = ttk.Button(tools, text="Choose game folder…")
-    undo_btn = ttk.Button(tools, text="Undo fix")
-    report_btn = ttk.Button(tools, text="Troubleshooting report")
-    log_btn = ttk.Button(tools, text="▸  Details")
-    for b in (folder_btn, undo_btn, report_btn, log_btn):
+    tools.pack(fill="x", pady=(4, 0))
+    undo_btn = ttk.Button(tools, text="Undo fix", style="Flat.TButton")
+    report_btn = ttk.Button(tools, text="Troubleshooting report", style="Flat.TButton")
+    log_btn = ttk.Button(tools, text="Show details", style="Flat.TButton")
+    for b in (undo_btn, report_btn, log_btn):
         b.pack(side="left", padx=(0, 8))
 
     logf = ttk.Frame(outer)
-    text = tk.Text(logf, height=12, wrap="word", state="disabled")
+    text = tk.Text(logf, height=10, wrap="word", state="disabled", background="#0c0c0e",
+                   foreground="#c8c8ce", borderwidth=0, highlightthickness=0, padx=10, pady=8,
+                   font="TkFixedFont")
     sb = ttk.Scrollbar(logf, command=text.yview)
     text.configure(yscrollcommand=sb.set)
     sb.pack(side="right", fill="y")
@@ -1044,50 +1152,59 @@ def run_tk_app(cache_dir=None):
     def show_log(show=None):
         state["log_open"] = (not state["log_open"]) if show is None else show
         if state["log_open"]:
-            logf.pack(fill="both", expand=True, pady=(10, 0), after=tools)
-            log_btn.configure(text="▾  Details")
+            logf.pack(fill="both", expand=True, pady=(8, 0), after=tools)
+            log_btn.configure(text="Hide details")
         else:
             logf.pack_forget()
-            log_btn.configure(text="▸  Details")
+            log_btn.configure(text="Show details")
     log_btn.configure(command=show_log)
 
     # --- state -------------------------------------------------------------
     def refresh(load_options=False):
         g = state["game"]
         ok = looks_like_manhunt(g)
-        if ok:
-            set_row("game", "good", "Manhunt found:  " + g)
-        elif g:
-            set_row("game", "bad", "That folder isn't a Manhunt install:  %s\n"
-                                   "Click \"Choose game folder…\" and pick the Manhunt folder." % g)
-        else:
-            set_row("game", "bad", "Manhunt wasn't found in your Steam library. Install it in Steam "
-                                   "first, or click \"Choose game folder…\".")
         state["prefix"] = find_prefix(g) if ok else None
-        if state["prefix"]:
-            set_row("proton", "good", "Proton is set up for Manhunt.")
+        st = fix_status(g, state["prefix"])
+        state["installed"] = st["state"] != "none"
+        path_var.set(g or "No game folder selected")
+        fix_text, ready = "Fix Manhunt", False
+        if not g:
+            head_var.set("Manhunt not found")
+            sub_var.set("It isn't in your Steam library. Install it in Steam first, or choose the game folder.")
+        elif not ok:
+            head_var.set("Wrong folder")
+            sub_var.set("That folder isn't a Manhunt install. Choose the one that contains manhunt.exe.")
+        elif st["state"] == "ok":
+            head_var.set("Fixed. Ready to play.")
+            sub_var.set("Now just open Manhunt from Steam like any other game. You don't need this app to play.\n"
+                        "Only come back here to change an option or undo the fix.")
+            fix_text, ready = "Apply again", True
+        elif st["state"] == "broken":
+            head_var.set("The fix needs repairing")
+            sub_var.set(st["why"] + " Apply the fix again to repair it.")
+            fix_text = "Repair fix"
+        elif not state["prefix"]:
+            head_var.set("Start Manhunt once first")
+            sub_var.set("Press Play, then quit the game (a crash or black screen is fine). "
+                        "After that, press Fix Manhunt.")
         else:
-            set_row("proton", "todo", "Manhunt hasn't been started on this device yet. Press Play once, "
-                                      "quit the game (a crash or black screen is fine), then press Fix.")
-        st = fix_status(g)
-        state["installed"] = st["installed"]
-        if st["installed"]:
-            set_row("fix", "good", "Fix installed (%s). You're ready to play!" % st["when"])
-            fix_btn.configure(text="Re-apply fix")
-            if load_options:
-                mods_var.set(not st["minimal"])
-                for k, v in extra_vars.items():
-                    v.set(k in st["extras"])
-        else:
-            set_row("fix", "todo", "Fix not installed yet. Press \"Fix Manhunt\".")
-            fix_btn.configure(text="Fix Manhunt")
+            head_var.set("Ready to fix")
+            sub_var.set("Manhunt was found. Pick your options and press Fix Manhunt.")
+        # the red button is whatever comes next
+        play_next = ready or (ok and not state["installed"] and not state["prefix"])
+        fix_btn.configure(text=fix_text, style="Big.TButton" if play_next else "Red.TButton")
+        play_btn.configure(style="Red.TButton" if play_next else "Big.TButton")
+        if load_options and state["installed"]:
+            mods_var.set(not st["minimal"])
+            for k, v in extra_vars.items():
+                v.set(k in st["extras"])
         set_buttons()
 
     def set_buttons():
-        ok = looks_like_manhunt(state["game"]) and not state["busy"]
-        for b, enabled in ((fix_btn, ok), (undo_btn, ok and state["installed"]),
-                           (folder_btn, not state["busy"]), (report_btn, not state["busy"]),
-                           (play_btn, not state["busy"])):
+        idle = not state["busy"]
+        ok = looks_like_manhunt(state["game"]) and idle
+        for b, enabled in [(fix_btn, ok), (play_btn, ok), (undo_btn, ok and state["installed"]),
+                           (folder_btn, idle), (report_btn, idle)] + [(c, idle) for c in checks]:
             b.state(["!disabled"] if enabled else ["disabled"])
 
     # --- background work -------------------------------------------------
@@ -1095,7 +1212,12 @@ def run_tk_app(cache_dir=None):
         try:
             while True:
                 line = log_q.get_nowait()
-                if line.lstrip().startswith("[") or line.startswith("  downloading"):
+                step = re.match(r"\s*\[(\d)/6\]\s*(.+)", line)
+                if step:
+                    status_var.set(step.group(2))
+                    if str(prog.cget("mode")) == "determinate":
+                        prog.configure(value=int(step.group(1)) - 0.5)
+                elif line.startswith("  downloading"):
                     status_var.set(line.strip())
                 text.configure(state="normal")
                 text.insert("end", line + "\n")
@@ -1110,7 +1232,7 @@ def run_tk_app(cache_dir=None):
             pass
         root.after(100, pump)
 
-    def worker(busy_text, fn, done=None):
+    def worker(busy_text, fn, done, steps=False):
         def target():
             try:
                 result = fn()
@@ -1126,8 +1248,10 @@ def run_tk_app(cache_dir=None):
         state["busy"] = True
         set_buttons()
         status_var.set(busy_text)
+        prog.configure(mode="determinate" if steps else "indeterminate", value=0)
         prog.pack(fill="both", expand=True)
-        prog.start(12)
+        if not steps:
+            prog.start(12)
         text.configure(state="normal")
         text.delete("1.0", "end")
         text.configure(state="disabled")
@@ -1138,14 +1262,11 @@ def run_tk_app(cache_dir=None):
         prog.stop()
         prog.pack_forget()
         refresh()
-        if not ok:
-            status_var.set("Something went wrong. Details are shown below.")
-            show_log(True)
-            messagebox.showerror(APP_NAME, result)
+        if ok:
+            done(result)
         else:
-            status_var.set("")
-            if done:
-                done(result)
+            status_var.set(result)
+            show_log(True)
 
     # --- actions -----------------------------------------------------------
     def watch_for_prefix(tries=200):
@@ -1155,6 +1276,14 @@ def run_tk_app(cache_dir=None):
             status_var.set("Proton is ready. Quit Manhunt if it's still open, then press Fix Manhunt.")
         elif tries > 0:
             root.after(3000, lambda: watch_for_prefix(tries - 1))
+
+    def do_play():
+        launch_game()
+        if looks_like_manhunt(state["game"]) and not state["prefix"]:
+            status_var.set("Waiting for Manhunt to start for the first time...")
+            watch_for_prefix()
+        else:
+            status_var.set("Starting Manhunt...")
 
     def do_fix():
         if state["busy"] or not looks_like_manhunt(state["game"]):
@@ -1173,13 +1302,12 @@ def run_tk_app(cache_dir=None):
             if ans is None:
                 return
             if ans:
-                launch_game()
-                status_var.set("Waiting for Manhunt to start for the first time…")
-                watch_for_prefix()
+                do_play()
                 return
 
-        def done(needs_lo):
-            if needs_lo:
+        def done(needs_launch_options):
+            status_var.set("All done. You can close this app and open Manhunt from Steam.")
+            if needs_launch_options:
                 root.clipboard_clear()
                 root.clipboard_append(LAUNCH_OPTIONS_FALLBACK)
                 messagebox.showinfo(
@@ -1187,49 +1315,44 @@ def run_tk_app(cache_dir=None):
                     "Almost done! One manual step:\n\nIn Steam, open Manhunt > Properties > "
                     "Launch Options and paste:\n\n%s\n\n(It's already copied to the clipboard.)"
                     % LAUNCH_OPTIONS_FALLBACK)
-            elif messagebox.askyesno(APP_NAME, "Manhunt is fixed!\n\nPlay it now?"):
-                launch_game()
-        worker("Fixing Manhunt…",
-               lambda: run_fix(g, p, minimal=minimal, extras=extras, cache_dir=cache_dir), done)
+        worker("Starting", lambda: run_fix(g, p, minimal=minimal, extras=extras, cache_dir=cache_dir),
+               done, steps=True)
 
     def do_restore():
         g = state["game"]
-        if messagebox.askyesno(APP_NAME, "Undo the fix and put the game folder back the way it was?"):
-            worker("Undoing the fix…", lambda: run_restore(g),
-                   lambda _: messagebox.showinfo(APP_NAME, "Done. The original files are back."))
+        if messagebox.askyesno(APP_NAME, "Undo the fix and put the original files back?"):
+            worker("Undoing the fix", lambda: run_restore(g),
+                   lambda _: status_var.set("The original files are back."))
 
     def do_report():
         g, p = state["game"], state["prefix"]
 
         def done(path):
-            has_log = os.path.isfile(os.path.join(os.path.expanduser("~"), "steam-%s.log" % APP_ID))
-            msg = "Report saved to:\n%s\n\n" % path
-            if not has_log:
-                msg += ("Tip: for a more useful report, set Manhunt's Launch Options in Steam to\n"
-                        "%s\nstart the game once, then make the report again.\n\n" % LAUNCH_OPTIONS_LOG)
-            if messagebox.askyesno(APP_NAME, msg + "Open the report now?"):
-                open_with_system(path)
-        worker("Writing report…", lambda: run_report(g, p), done)
+            status_var.set("Report saved to " + path)
+            open_with_system(path)
+        worker("Writing the report", lambda: run_report(g, p), done)
 
     def choose_folder():
-        d = filedialog.askdirectory(title="Choose the Manhunt folder",
+        d = filedialog.askdirectory(title="Choose the folder that contains manhunt.exe",
                                     initialdir=state["game"] or os.path.expanduser("~"))
         if d:
             state["game"] = os.path.abspath(d)
+            status_var.set("")
             refresh(load_options=True)
 
-    def do_play():
-        launch_game()
-        if looks_like_manhunt(state["game"]) and not state["prefix"]:
-            status_var.set("Waiting for Manhunt to start for the first time…")
-            watch_for_prefix()
+    def close():
+        # closing halfway through would leave the game folder half changed
+        if state["busy"]:
+            status_var.set("Please wait for this to finish first.")
+        else:
+            root.destroy()
 
     play_btn.configure(command=do_play)
     fix_btn.configure(command=do_fix)
     undo_btn.configure(command=do_restore)
     report_btn.configure(command=do_report)
     folder_btn.configure(command=choose_folder)
-    root.bind("<Return>", lambda _e: do_fix())
+    root.protocol("WM_DELETE_WINDOW", close)
 
     refresh(load_options=True)
     pump()
@@ -1239,6 +1362,7 @@ def run_tk_app(cache_dir=None):
 # --------------------------------------------------------------------------- #
 # fallback dialogs (kdialog on KDE / SteamOS desktop, zenity elsewhere)
 # --------------------------------------------------------------------------- #
+
 
 class Dialogs:
     def __init__(self, tool):
@@ -1308,8 +1432,10 @@ def run_dialog_app(dlg, cache_dir=None):
             return
     while True:
         prefix = find_prefix(game)
-        st = fix_status(game)
-        status = ("Fix installed (%s)." % st["when"]) if st["installed"] else "Fix not installed yet."
+        st = fix_status(game, prefix)
+        status = {"none": "Fix not installed yet.",
+                  "ok": "Fix installed (%s)." % st["when"],
+                  "broken": st["why"] + " Apply the fix again to repair it."}[st["state"]]
         if not prefix:
             status += ("\nManhunt hasn't been started on this device yet: launch it once and quit "
                        "before fixing.")
@@ -1365,6 +1491,7 @@ def run_dialog_app(dlg, cache_dir=None):
 # --------------------------------------------------------------------------- #
 # entry point
 # --------------------------------------------------------------------------- #
+
 
 def main():
     ap = argparse.ArgumentParser(description="%s: fix the Steam version of Manhunt for Proton." % APP_NAME)
