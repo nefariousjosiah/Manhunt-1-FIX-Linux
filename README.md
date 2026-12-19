@@ -1,4 +1,4 @@
-# Manhunt 1 PC FIX
+# Manhunt 1 FIX (Linux)
 
 Gets the Steam version of Manhunt (2004) working on Steam Deck, Steam Machine and Linux.
 
@@ -9,7 +9,7 @@ Gets the Steam version of Manhunt (2004) working on Steam Deck, Steam Machine an
 3. Open Konsole and paste:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nefariousjosiah/Manhunt-1-PC-FIX/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/nefariousjosiah/Manhunt-1-FIX-Linux/main/install.sh | bash
 ```
 
 4. Click **Fix Manhunt**.
@@ -41,7 +41,7 @@ If Steam updates or verifies the game, it puts its own `manhunt.exe` back but le
 
 ## If it still doesn't work
 
-Click **Troubleshooting report** in the app and post the report in an [issue](https://github.com/nefariousjosiah/Manhunt-1-PC-FIX/issues). It's saved as `manhunt_report.txt` in your home folder.
+Click **Troubleshooting report** in the app and post the report in an [issue](https://github.com/nefariousjosiah/Manhunt-1-FIX-Linux/issues). It's saved as `manhunt_report.txt` in your home folder.
 
 First set Manhunt's launch options in Steam to `PROTON_LOG=1 %command%` and start the game once.
 

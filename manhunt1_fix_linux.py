@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-Manhunt 1 PC FIX - makes the Steam version of Manhunt (app 12130) run
+Manhunt 1 FIX (Linux) - makes the Steam version of Manhunt (app 12130) run
 properly under Proton: Steam Machine, Steam Deck and desktop Linux.
 
-https://github.com/nefariousjosiah/Manhunt-1-PC-FIX
+https://github.com/nefariousjosiah/Manhunt-1-FIX-Linux
 
 Why the Windows "Manhunt.Fixer" fails under Proton
 --------------------------------------------------
@@ -62,9 +62,9 @@ import urllib.request
 import zipfile
 import zlib
 
-APP_NAME = "Manhunt 1 PC FIX"
+APP_NAME = "Manhunt 1 FIX (Linux)"
 APP_SLUG = "manhunt1-fix-linux"
-REPO_URL = "https://github.com/nefariousjosiah/Manhunt-1-PC-FIX"
+REPO_URL = "https://github.com/nefariousjosiah/Manhunt-1-FIX-Linux"
 APP_ID = "12130"
 BACKUP_DIRNAME = "_linux_fix_backup"  # keep: earlier versions wrote this name
 MANIFEST_NAME = "manifest.json"
@@ -91,7 +91,7 @@ EXTRAS = {
              URL_PS2CASH),
 }
 
-DXVK_CONF = """# Written by Manhunt 1 PC FIX
+DXVK_CONF = """# Written by Manhunt 1 FIX (Linux)
 # Manhunt's AI and physics break above 60 FPS. DXVK (used by Proton for
 # Direct3D 8) applies this cap; it replaces the old d3d8.dll wrapper.
 d3d9.maxFrameRate = 60

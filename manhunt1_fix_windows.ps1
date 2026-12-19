@@ -2,7 +2,7 @@
 Manhunt 1 PC FIX (Windows) - gets the Steam version of Manhunt (app 12130) running
 properly on Windows 10 and 11. Uses only what Windows already includes.
 
-https://github.com/nefariousjosiah/Manhunt-1-PC-FIX
+https://github.com/nefariousjosiah/Manhunt-1-FIX-Linux
 
 What it does
   1. Moves files from earlier fixers/mods into a backup.
