@@ -43,6 +43,7 @@ Usage:
 """
 
 import argparse
+import base64
 import datetime
 import hashlib
 import io
@@ -59,6 +60,7 @@ import threading
 import time
 import urllib.request
 import zipfile
+import zlib
 
 APP_NAME = "Manhunt 1 PC FIX"
 APP_SLUG = "manhunt1-fix-linux"
@@ -1021,210 +1023,431 @@ def has_display():
     return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
 
 
+# Headline lettering, drawn as thick strokes so it looks the same on every distro.
+# letter -> (width, strokes) on a grid that is 4 units high
+LETTERS = {
+    "A": (2, [[(0, 4), (0, .5), (.5, 0), (1.5, 0), (2, .5), (2, 4)], [(0, 2.3), (2, 2.3)]]),
+    "C": (2, [[(2, 1.3), (2, .5), (1.5, 0), (.5, 0), (0, .5), (0, 3.5), (.5, 4), (1.5, 4), (2, 3.5), (2, 2.7)]]),
+    "D": (2, [[(0, 0), (1.4, 0), (2, .6), (2, 3.4), (1.4, 4), (0, 4), (0, 0)]]),
+    "E": (1.7, [[(1.7, 0), (0, 0), (0, 4), (1.7, 4)], [(0, 2), (1.5, 2)]]),
+    "F": (1.7, [[(1.7, 0), (0, 0), (0, 4)], [(0, 2), (1.5, 2)]]),
+    "G": (2, [[(2, 1.2), (2, .5), (1.5, 0), (.5, 0), (0, .5), (0, 3.5), (.5, 4), (1.5, 4), (2, 3.5), (2, 2.3), (1, 2.3)]]),
+    "H": (2, [[(0, 0), (0, 4)], [(2, 0), (2, 4)], [(0, 2), (2, 2)]]),
+    "I": (0, [[(0, 0), (0, 4)]]),
+    "J": (1.8, [[(1.8, 0), (1.8, 3.5), (1.3, 4), (.5, 4), (0, 3.5), (0, 2.9)]]),
+    "L": (1.6, [[(0, 0), (0, 4), (1.6, 4)]]),
+    "M": (3, [[(0, 0), (0, 4)], [(3, 0), (3, 4)], [(0, .2), (1.5, 2.8), (3, .2)]]),
+    "N": (2.2, [[(0, 0), (0, 4)], [(2.2, 0), (2.2, 4)], [(0, .2), (2.2, 3.8)]]),
+    "O": (2, [[(1, 0), (1.5, 0), (2, .5), (2, 3.5), (1.5, 4), (.5, 4), (0, 3.5), (0, .5), (.5, 0), (1, 0)]]),
+    "P": (2, [[(0, 4), (0, 0), (1.5, 0), (2, .5), (2, 1.8), (1.5, 2.3), (0, 2.3)]]),
+    "R": (2, [[(0, 4), (0, 0), (1.5, 0), (2, .5), (2, 1.6), (1.5, 2.1), (0, 2.1)], [(1.1, 2.1), (2, 4)]]),
+    "S": (2, [[(2, 1.05), (2, .5), (1.5, 0), (.5, 0), (0, .5), (0, 1.5), (.5, 2), (1.5, 2), (2, 2.5), (2, 3.5),
+               (1.5, 4), (.5, 4), (0, 3.5), (0, 2.95)]]),
+    "T": (2, [[(0, 0), (2, 0)], [(1, 0), (1, 4)]]),
+    "U": (2, [[(0, 0), (0, 3.5), (.5, 4), (1.5, 4), (2, 3.5), (2, 0)]]),
+    "W": (3.2, [[(0, 0), (.7, 4)], [(.7, 4), (1.6, 1)], [(1.6, 1), (2.5, 4)], [(2.5, 4), (3.2, 0)]]),
+    "X": (2, [[(0, 0), (2, 4)], [(2, 0), (0, 4)]]),
+    "Y": (2, [[(0, 0), (1, 2.2)], [(2, 0), (1, 2.2)], [(1, 2.2), (1, 4)]]),
+    ".": (0, []),
+}
+
+# Outline of the torn main buttons, on a 400x54 grid (same shape as on Windows).
+TORN = [6, 3, 38, 1, 60, 3, 92, 2, 140, 4, 171, 1, 250, 2, 288, 0, 330, 3, 372, 1, 396, 2, 390, 7, 400, 12,
+        393, 17, 398, 23, 389, 28, 397, 33, 392, 39, 399, 46, 391, 53, 352, 51, 300, 53, 262, 51, 210, 54,
+        166, 52, 120, 54, 81, 51, 40, 54, 3, 51, 9, 45, 1, 40, 7, 34, 0, 28, 8, 22, 2, 16, 8, 11, 1, 7]
+
+
+def make_png(width, color_type, rows):
+    """A PNG (base64, as Tk wants it) from raw rows. color_type 2 is RGB, 4 is grey + alpha."""
+    def chunk(kind, data):
+        return (struct.pack(">I", len(data)) + kind + data +
+                struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF))
+    raw = b"".join(b"\0" + bytes(row) for row in rows)
+    return base64.b64encode(
+        b"\x89PNG\r\n\x1a\n" +
+        chunk(b"IHDR", struct.pack(">IIBBBBB", width, len(rows), 8, color_type, 0, 0, 0)) +
+        chunk(b"IDAT", zlib.compress(raw, 1)) + chunk(b"IEND", b""))
+
+
 def run_tk_app(cache_dir=None):
+    """The app window: an old camcorder tape, like the Windows version. Everything is
+    drawn on one canvas, so the scanlines and static can lie on top of it."""
     import tkinter as tk
     import tkinter.font as tkfont
-    from tkinter import filedialog, messagebox, ttk
+    from tkinter import filedialog, messagebox
 
     global _sink
-    # same look as the Windows app
-    bg, panel, raised = "#121214", "#1b1b1f", "#232328"
-    white, soft, dim, red = "#ececee", "#b4b4bc", "#9a9aa3", "#c82626"
+    bone, light, soft, dim = "#e8e2cf", "#ddd7c4", "#c3bda9", "#a19c88"
+    red, rec_red, dark, box, edge = "#9c1c18", "#d0271f", "#26261f", "#0a0a08", "#5a5848"
+    hover = {red: "#b52722", dark: "#35352b"}
+    faded = {red: "#431512", dark: "#191914"}
 
-    root = tk.Tk()
+    root = tk.Tk(className="Manhunt1PcFix")
     root.title(APP_NAME)
-    root.configure(background=bg)
-    root.minsize(760, 560)
+    root.configure(background="#0d0e0b")
+    root.resizable(False, False)
 
-    family = tkfont.nametofont("TkDefaultFont").cget("family")
-    style = ttk.Style(root)
-    style.theme_use("clam")  # the one built-in theme whose colours can all be changed
-    style.configure(".", background=bg, foreground=white, font=(family, 11), borderwidth=0,
-                    focuscolor=white, troughcolor=raised)
-    style.configure("Panel.TFrame", background=panel)
-    style.configure("Head.TLabel", font=(family, 24, "bold"))
-    style.configure("Sub.TLabel", foreground=soft, font=(family, 12))
-    style.configure("Dim.TLabel", foreground=dim, font=(family, 10))
-    style.configure("PanelDim.TLabel", background=panel, foreground=dim, font=(family, 10))
-    style.configure("Path.TLabel", background=panel, foreground=soft, padding=(12, 8))
+    # One scale for everything: follows the desktop's DPI, but always fits the screen.
+    scale = max(1.0, min(root.winfo_fpixels("1i") / 96.0, root.winfo_screenheight() * 0.86 / 700,
+                         root.winfo_screenwidth() * 0.95 / 800))
 
-    def button_style(name, color, text_color, hover, **extra):
-        style.configure(name, background=color, foreground=text_color, relief="flat",
-                        bordercolor=color, lightcolor=color, darkcolor=color, **extra)
-        style.map(name, background=[("disabled", raised), ("active", hover)],
-                  foreground=[("disabled", "#66666e")],
-                  bordercolor=[("focus", white), ("disabled", raised)],
-                  lightcolor=[("disabled", raised)], darkcolor=[("disabled", raised)])
+    def px(v):
+        return int(round(v * scale))
 
-    big = {"font": (family, 14, "bold"), "padding": (28, 14)}
-    button_style("TButton", raised, white, "#303036", padding=(14, 7))
-    button_style("Red.TButton", red, "#ffffff", "#a81f1f", **big)
-    button_style("Big.TButton", raised, white, "#303036", **big)
-    button_style("Flat.TButton", bg, soft, raised, padding=(8, 6), font=(family, 10))
-    style.configure("TCheckbutton", background=panel, foreground=white, indicatorsize=18,
-                    indicatorbackground=raised, indicatorforeground="#ffffff", padding=(0, 2))
-    style.map("TCheckbutton", background=[("active", panel)],
-              foreground=[("disabled", "#66666e")],
-              indicatorbackground=[("selected", red)])
-    style.configure("Red.Horizontal.TProgressbar", background=red, troughcolor=raised,
-                    bordercolor=bg, lightcolor=red, darkcolor=red, thickness=4)
+    width, tallest = px(800), px(1000)
+    left, right = 36, 764
+    mono = tkfont.nametofont("TkFixedFont").actual("family")
+    fonts = {key: tkfont.Font(family=mono, size=-px(size), weight=weight) for key, size, weight in (
+        ("small", 12, "normal"), ("body", 13, "normal"), ("bold", 14, "bold"), ("rec", 16, "bold"))}
+
+    canvas = tk.Canvas(root, width=width, height=px(660), background="#0d0e0b", highlightthickness=0,
+                       takefocus=True)
+    canvas.pack()
+    text_box = tk.Text(canvas, wrap="word", state="disabled", background=box, foreground=soft, borderwidth=0,
+                       highlightthickness=0, padx=px(14), pady=px(10), font=fonts["small"])
+
+    # --- pictures: vignette, static with scanlines, tracking bar -------------------
+    def vignette():
+        cols, lines = 100, 125
+        rows = []
+        for y in range(lines):
+            row = bytearray()
+            for x in range(cols):
+                d = min(1.0, (((x / cols - .5) * 1.25) ** 2 + ((y / lines - .35) * 1.25) ** 2) ** .5 * 1.25)
+                row += bytes((int(30 - 23 * d), int(31 - 24 * d), int(24 - 19 * d)))
+            rows.append(row)
+        return tk.PhotoImage(data=make_png(cols, 2, rows), format="png").zoom(int(width / cols) + 1)
+
+    def static():
+        period = px(4)
+        wide = width + 128
+        rows = []
+        for y in range(tallest + 32 * period):
+            row = bytearray(2 * wide)
+            if y % period < max(1, period * 3 // 8):
+                row[1::2] = b"\x38" * wide           # scanline: see-through black
+            else:
+                row[0::2] = os.urandom(wide)         # static: faint grey noise
+                row[1::2] = b"\x10" * wide
+            rows.append(row)
+        return tk.PhotoImage(data=make_png(wide, 4, rows), format="png")
+
+    def tracking():
+        high = px(46)
+        rows = [bytes((255, int(15 * min(y / (high * .8), (high - y) / (high * .2))))) * width for y in range(high)]
+        return tk.PhotoImage(data=make_png(width, 4, rows), format="png")
+
+    pictures = {"vignette": vignette(), "static": static(), "tracking": tracking()}
+    canvas.create_image(0, 0, image=pictures["vignette"], anchor="nw")
+    canvas.create_image(0, 0, image=pictures["static"], anchor="nw", tags=("wear", "static"))
+    canvas.create_image(0, px(150), image=pictures["tracking"], anchor="nw", tags=("wear", "tracking"))
 
     log_q = queue.Queue()
     done_q = queue.Queue()  # worker thread -> UI thread (Tk calls must stay on the UI thread)
     _sink = log_q.put
-    state = {"game": find_game_dir(), "prefix": None, "busy": False,
-             "installed": False, "log_open": False}
+    state = {"game": find_game_dir(), "prefix": None, "busy": False, "steps": False, "progress": 0.0,
+             "fix": {"state": "none"}, "log_open": False, "status": "", "hover": None, "focus": None,
+             "pressed": None, "started": time.time()}
+    options = [("mods", "Widescreen and audio fix",
+                "Correct picture on wide screens, no endlessly looping sounds. Recommended.")]
+    options += [(key, label, desc) for key, (label, desc, _) in EXTRAS.items()]
+    chosen = {key: key == "mods" for key, _, _ in options}
+    areas = []  # everything that can be clicked: (name, x1, y1, x2, y2, action), in real pixels
 
-    outer = ttk.Frame(root, padding=(28, 22, 28, 18))
-    outer.pack(fill="both", expand=True)
+    # --- drawing -------------------------------------------------------------
+    def letters_width(text, high):
+        unit = high * .165
+        return sum(LETTERS[c][0] * unit + high * .27 if c != " " else high * .24 for c in text) - high * .07
 
-    head_var, sub_var = tk.StringVar(), tk.StringVar()
-    ttk.Label(outer, textvariable=head_var, style="Head.TLabel").pack(anchor="w")
-    sub = ttk.Label(outer, textvariable=sub_var, style="Sub.TLabel", justify="left", wraplength=700)
-    sub.pack(anchor="w", pady=(4, 0))
+    def letters(x, y, text, high, color):
+        thick, unit, tall = high * .2, high * .165, high * .8 / 4
+        x += thick / 2
+        y += thick / 2
+        for c in text:
+            if c == " ":
+                x += high * .24
+                continue
+            wide, strokes = LETTERS[c]
+            if c == ".":
+                canvas.create_rectangle((x - thick / 2) * scale, (y + 4 * tall - thick / 2) * scale,
+                                        (x + thick / 2) * scale, (y + 4 * tall + thick / 2) * scale,
+                                        fill=color, width=0, tags="ui")
+            for stroke in strokes:
+                points = [v * scale for gx, gy in stroke for v in (x + gx * unit, y + gy * tall)]
+                canvas.create_line(*points, width=thick * scale, fill=color,
+                                   capstyle="butt" if c in "CGJS" else "projecting", joinstyle="miter", tags="ui")
+            x += wide * unit + high * .27
 
-    # --- game folder ------------------------------------------------------
-    folder_row = ttk.Frame(outer)
-    folder_row.pack(fill="x", pady=(18, 0))
-    folder_btn = ttk.Button(folder_row, text="Change folder")
-    folder_btn.pack(side="right", padx=(12, 0))
-    path_var = tk.StringVar()
-    ttk.Label(folder_row, textvariable=path_var, style="Path.TLabel", width=20).pack(
-        side="left", fill="x", expand=True)
+    def write(x, y, text, color, font="body", wrap=None, anchor="nw", tag="ui"):
+        """Draws text and returns the y where it ends."""
+        item = canvas.create_text(px(x), px(y), text=text, fill=color, font=fonts[font], anchor=anchor,
+                                  width=px(wrap) if wrap else 0, tags=("ui", tag))
+        return canvas.bbox(item)[3] / scale
 
-    # --- options ------------------------------------------------------------
-    opts = ttk.Frame(outer, style="Panel.TFrame", padding=(18, 12))
-    opts.pack(fill="x", pady=(12, 0))
-    checks = []
+    def rect(x1, y1, x2, y2, **kw):
+        kw.setdefault("width", 0)
+        canvas.create_rectangle(px(x1), px(y1), px(x2), px(y2), tags="ui", **kw)
 
-    def option(label, desc, value):
-        var = tk.BooleanVar(value=value)
-        check = ttk.Checkbutton(opts, text=label, variable=var)
-        check.pack(anchor="w")
-        ttk.Label(opts, text=desc, style="PanelDim.TLabel").pack(anchor="w", padx=(26, 0), pady=(0, 7))
-        checks.append(check)
-        return var
+    def area(name, x1, y1, x2, y2, action, enabled=True):
+        if enabled:
+            areas.append((name, px(x1), px(y1), px(x2), px(y2), action))
+            if state["focus"] == name:
+                canvas.create_rectangle(px(x1) - 3, px(y1) - 3, px(x2) + 3, px(y2) + 3, outline=light, width=2,
+                                        dash=(4, 3), tags="ui")
+        return enabled and state["hover"] == name
 
-    mods_var = option("Widescreen and audio fix",
-                      "Correct picture on wide screens, no endlessly looping sounds. Recommended.", True)
-    extra_vars = {key: option(label, desc, False) for key, (label, desc, _) in EXTRAS.items()}
-    ttk.Label(outer, style="Dim.TLabel", justify="left", wraplength=700,
-              text="Always included: the working executable and a 60 FPS cap, which keeps gates "
-                   "and enemy AI from breaking.").pack(anchor="w", pady=(10, 0))
+    def torn_button(name, x1, y1, x2, y2, label, color, action, enabled):
+        over = area(name, x1, y1, x2, y2, action, enabled)
+        fill = faded[color] if not enabled else hover[color] if over else color
+        points = [px(x1 + v * (x2 - x1) / 400) if i % 2 == 0 else px(y1 + v * (y2 - y1) / 54)
+                  for i, v in enumerate(TORN)]
+        canvas.create_polygon(*points, fill=fill, tags="ui")
+        high = 24
+        letters((x1 + x2 - letters_width(label, high)) / 2, (y1 + y2 - high) / 2, label, high,
+                "#f1ecdc" if enabled else "#6b6759")
 
-    # --- main buttons -------------------------------------------------------
-    actions = ttk.Frame(outer)
-    actions.pack(fill="x", pady=(16, 0))
-    actions.columnconfigure(0, weight=2, uniform="a")
-    actions.columnconfigure(1, weight=1, uniform="a")
-    fix_btn = ttk.Button(actions, text="Fix Manhunt", style="Red.TButton")
-    fix_btn.grid(row=0, column=0, sticky="ew", padx=(0, 6))
-    play_btn = ttk.Button(actions, text="Play", style="Big.TButton")
-    play_btn.grid(row=0, column=1, sticky="ew", padx=(6, 0))
+    def link(name, x, y, label, action, enabled=True):
+        wide = fonts["body"].measure(label) / scale
+        over = area(name, x - 4, y - 4, x + wide + 4, y + 20, action, enabled)
+        write(x, y, label, "#55534a" if not enabled else bone if over else "#b3ad99")
+        return x + wide + 22
 
-    # the bar is only shown while something is running
-    progbox = ttk.Frame(outer, height=6)
-    progbox.pack(fill="x", pady=(10, 0))
-    progbox.pack_propagate(False)
-    prog = ttk.Progressbar(progbox, style="Red.Horizontal.TProgressbar", maximum=6)
-    status_var = tk.StringVar()
-    ttk.Label(outer, textvariable=status_var, style="Dim.TLabel", justify="left",
-              wraplength=700).pack(anchor="w", pady=(4, 0))
+    def shorten(text, font, wide):
+        if fonts[font].measure(text) <= px(wide):
+            return text
+        while text and fonts[font].measure(text + "...") > px(wide):
+            text = text[:-1]
+        return text + "..."
 
-    # --- tools row ---------------------------------------------------------
-    tools = ttk.Frame(outer)
-    tools.pack(fill="x", pady=(4, 0))
-    undo_btn = ttk.Button(tools, text="Undo fix", style="Flat.TButton")
-    report_btn = ttk.Button(tools, text="Troubleshooting report", style="Flat.TButton")
-    log_btn = ttk.Button(tools, text="Show details", style="Flat.TButton")
-    for b in (undo_btn, report_btn, log_btn):
-        b.pack(side="left", padx=(0, 8))
+    def describe():
+        """Headline, text below it, label of the fix button, and whether Play is the next step."""
+        game, fix = state["game"], state["fix"]
+        if not game:
+            return ("MANHUNT NOT FOUND", "It isn't in your Steam library. Install it in Steam first, or choose "
+                    "the game folder.", "FIX MANHUNT", False)
+        if not looks_like_manhunt(game):
+            return ("WRONG FOLDER", "That folder isn't a Manhunt install. Choose the one that contains "
+                    "manhunt.exe.", "FIX MANHUNT", False)
+        if fix["state"] == "ok":
+            return ("FIXED. READY TO PLAY.", "Installed %s. Only come back here to change an option or undo "
+                    "the fix." % fix["when"], "APPLY AGAIN", True)
+        if fix["state"] == "broken":
+            return ("THE FIX NEEDS REPAIR", fix["why"] + " Apply the fix again to repair it.", "REPAIR FIX", False)
+        if not state["prefix"]:
+            return ("START MANHUNT ONCE FIRST", "Press Play, then quit the game (a crash or black screen is "
+                    "fine). After that, press Fix Manhunt.", "FIX MANHUNT", True)
+        return ("READY TO FIX", "Manhunt was found. Pick your options and press Fix Manhunt.", "FIX MANHUNT", False)
 
-    logf = ttk.Frame(outer)
-    text = tk.Text(logf, height=10, wrap="word", state="disabled", background="#0c0c0e",
-                   foreground="#c8c8ce", borderwidth=0, highlightthickness=0, padx=10, pady=8,
-                   font="TkFixedFont")
-    sb = ttk.Scrollbar(logf, command=text.yview)
-    text.configure(yscrollcommand=sb.set)
-    sb.pack(side="right", fill="y")
-    text.pack(side="left", fill="both", expand=True)
+    def render():
+        canvas.delete("ui")
+        del areas[:]
+        idle = not state["busy"]
+        ok = looks_like_manhunt(state["game"]) and idle
+        headline, sub, fix_label, play_next = describe()
 
-    def show_log(show=None):
-        state["log_open"] = (not state["log_open"]) if show is None else show
+        # tape header
+        canvas.create_oval(px(left), px(25), px(left + 12), px(37), fill=rec_red, width=0, tags=("ui", "rec"))
+        write(left + 20, 31, "REC", light, "rec", anchor="w")
+        write(left + 72, 31, APP_NAME.upper(), "#b3ad99", anchor="w")
+        write(right, 31, "", light, "rec", anchor="e", tag="clock")
+
+        # headline with colour ghosts
+        high = min(50, 50 * (right - left - 6) / letters_width(headline, 50))
+        for dx, dy, color in ((-3, 1, "#8f1c17"), (3, -1, "#2f5c58"), (0, 0, bone)):
+            letters(left + dx, 54 + dy, headline, high, color)
+        y = write(left, 54 + high + 12, sub, soft, wrap=right - left) + 12
+
+        if state["fix"]["state"] == "ok" and idle:
+            top = y
+            y = top + 72
+            rect(left, top, right, y, fill=light)
+            letters(left + 18, top + 11, "NOW JUST OPEN MANHUNT FROM STEAM", 24, "#8e1512")
+            write(left + 18, top + 43, shorten("You don't need this app to play. Start it from Steam like any "
+                                               "other game.", "bold", right - left - 36), "#1a1a14", "bold")
+            y += 12
+
+        # game folder
+        over = area("folder", right - 130, y, right, y + 34, choose_folder, idle)
+        rect(right - 130, y, right, y + 34, fill=hover[dark] if over else dark)
+        write(right - 65, y + 17, "Change folder", light if idle else "#6b6759", anchor="center")
+        rect(left, y, right - 142, y + 34, fill=box)
+        write(left + 12, y + 17, shorten(state["game"] or "No game folder selected", "body", right - left - 166),
+              "#b3ad99", anchor="w")
+        y += 44
+
+        # options, or the log in the same place
+        bottom = y + 20 + 44 * len(options)
+        rect(left, y, right, bottom, fill=box)
         if state["log_open"]:
-            logf.pack(fill="both", expand=True, pady=(8, 0), after=tools)
-            log_btn.configure(text="Hide details")
+            canvas.create_window(px(left), px(y), window=text_box, anchor="nw", width=px(right) - px(left),
+                                 height=px(bottom) - px(y), tags="ui")
         else:
-            logf.pack_forget()
-            log_btn.configure(text="Show details")
-    log_btn.configure(command=show_log)
+            for i, (key, label, desc) in enumerate(options):
+                top = y + 12 + 44 * i
+                over = area(key, left + 10, top, right - 10, top + 40, lambda k=key: toggle(k), idle)
+                write(left + 18, top + 2, label, bone if idle else "#6b6759", "bold")
+                write(left + 18, top + 21, shorten(desc, "small", 620), dim if idle else "#55534a", "small")
+                on = chosen[key]
+                fill = (red if idle else faded[red]) if on else box
+                rect(right - 72, top + 7, right - 18, top + 33, fill=fill, width=1,
+                     outline=light if over else red if on else edge)
+                write(right - 45, top + 20, "ON" if on else "OFF", "#f1ecdc" if on and idle else dim, "body",
+                      anchor="center")
+        y = write(left, bottom + 8, "Always included: the working executable and a 60 FPS cap, which keeps gates "
+                  "and enemy AI from breaking.", dim, "small", wrap=right - left) + 12
+
+        # main buttons
+        split = left + (right - left - 12) * 2 / 3
+        torn_button("fix", left, y, split, y + 56, fix_label, dark if play_next else red, do_fix, ok)
+        torn_button("play", split + 12, y, right, y + 56, "PLAY", red if play_next else dark, do_play, ok)
+        y += 64
+
+        # progress and status
+        if state["busy"]:
+            rect(left, y, right, y + 4, fill=dark)
+            wide = right - left
+            if state["steps"]:
+                rect(left, y, left + wide * state["progress"] / 6, y + 4, fill="#b01e18")
+            else:
+                at = (time.time() - state["started"]) % 2 / 2 * wide * .8
+                rect(left + at, y, left + at + wide * .2, y + 4, fill="#b01e18")
+        y = max(y + 26, write(left, y + 8, state["status"], soft, wrap=right - left)) + 8
+
+        # small print
+        x = link("undo", left, y, "Undo fix", do_restore, ok and state["fix"]["state"] != "none")
+        x = link("report", x, y, "Troubleshooting report", do_report, idle)
+        link("log", x, y, "Hide details" if state["log_open"] else "Show details", toggle_log)
+        write(right, y, "", "#b3ad99", "body", anchor="ne", tag="date")
+        end = y + 44
+
+        # viewfinder corners
+        for x1, y1, dx, dy in ((12, 12, 1, 1), (788, 12, -1, 1), (12, end - 12, 1, -1), (788, end - 12, -1, -1)):
+            canvas.create_line(px(x1 + 26 * dx), px(y1), px(x1), px(y1), px(x1), px(y1 + 26 * dy), fill="#8e8a76",
+                               width=max(2, px(2)), tags="ui")
+        canvas.tag_raise("wear")
+        canvas.configure(height=min(px(end), tallest))
+        stamp()
+
+    def stamp():
+        run = int(time.time() - state["started"])
+        canvas.itemconfigure("clock", text="SP %d:%02d:%02d" % (run // 3600, run // 60 % 60, run % 60))
+        canvas.itemconfigure("date", text=datetime.datetime.now().strftime("%b %d %Y  %H:%M").upper())
+
+    def animate():
+        stamp()
+        if root.focus_displayof() is not None:  # stand still in the background, to save battery
+            now = time.time() - state["started"]
+            canvas.itemconfigure("rec", fill=rec_red if now % 1 < .6 else "#2d1512")
+            noise = os.urandom(2)
+            canvas.coords("static", -(noise[0] % 128), -(noise[1] % 32) * px(4))
+            canvas.coords("tracking", 0, now * 90 * scale % (canvas.winfo_height() + px(500)) - px(46))
+            if state["busy"] and not state["steps"]:
+                render()
+        root.after(200, animate)
+
+    # --- mouse, touch and keyboard ---------------------------------------------
+    def area_at(event):
+        for item in areas:
+            if item[1] <= event.x <= item[3] and item[2] <= event.y <= item[4]:
+                return item
+        return None
+
+    def on_move(event):
+        item = area_at(event)
+        name = item[0] if item else None
+        if name != state["hover"]:
+            state["hover"] = name
+            canvas.configure(cursor="hand2" if name else "")
+            render()
+
+    def on_press(event):
+        item = area_at(event)
+        state["pressed"] = item[0] if item else None
+
+    def on_release(event):
+        item = area_at(event)
+        pressed, state["pressed"] = state["pressed"], None
+        if item and item[0] == pressed:
+            state["focus"] = None
+            item[5]()
+
+    def on_leave(_event):
+        if state["hover"]:
+            state["hover"] = None
+            render()
+
+    def on_tab(step):
+        names = [item[0] for item in areas]
+        if names:
+            at = names.index(state["focus"]) + step if state["focus"] in names else (0 if step > 0 else -1)
+            state["focus"] = names[at % len(names)]
+            render()
+        return "break"
+
+    def on_activate(_event):
+        for item in areas:
+            if item[0] == state["focus"]:
+                item[5]()
+                break
+        return "break"
+
+    canvas.bind("<Motion>", on_move)
+    canvas.bind("<Leave>", on_leave)
+    canvas.bind("<ButtonPress-1>", on_press)
+    canvas.bind("<ButtonRelease-1>", on_release)
+    canvas.bind("<Tab>", lambda _e: on_tab(1))
+    canvas.bind("<Shift-Tab>", lambda _e: on_tab(-1))
+    if root.tk.call("tk", "windowingsystem") == "x11":
+        canvas.bind("<ISO_Left_Tab>", lambda _e: on_tab(-1))
+    canvas.bind("<Return>", on_activate)
+    canvas.bind("<space>", on_activate)
 
     # --- state -------------------------------------------------------------
     def refresh(load_options=False):
-        g = state["game"]
-        ok = looks_like_manhunt(g)
-        state["prefix"] = find_prefix(g) if ok else None
-        st = fix_status(g, state["prefix"])
-        state["installed"] = st["state"] != "none"
-        path_var.set(g or "No game folder selected")
-        fix_text, ready = "Fix Manhunt", False
-        if not g:
-            head_var.set("Manhunt not found")
-            sub_var.set("It isn't in your Steam library. Install it in Steam first, or choose the game folder.")
-        elif not ok:
-            head_var.set("Wrong folder")
-            sub_var.set("That folder isn't a Manhunt install. Choose the one that contains manhunt.exe.")
-        elif st["state"] == "ok":
-            head_var.set("Fixed. Ready to play.")
-            sub_var.set("Now just open Manhunt from Steam like any other game. You don't need this app to play.\n"
-                        "Only come back here to change an option or undo the fix.")
-            fix_text, ready = "Apply again", True
-        elif st["state"] == "broken":
-            head_var.set("The fix needs repairing")
-            sub_var.set(st["why"] + " Apply the fix again to repair it.")
-            fix_text = "Repair fix"
-        elif not state["prefix"]:
-            head_var.set("Start Manhunt once first")
-            sub_var.set("Press Play, then quit the game (a crash or black screen is fine). "
-                        "After that, press Fix Manhunt.")
-        else:
-            head_var.set("Ready to fix")
-            sub_var.set("Manhunt was found. Pick your options and press Fix Manhunt.")
-        # the red button is whatever comes next
-        play_next = ready or (ok and not state["installed"] and not state["prefix"])
-        fix_btn.configure(text=fix_text, style="Big.TButton" if play_next else "Red.TButton")
-        play_btn.configure(style="Red.TButton" if play_next else "Big.TButton")
-        if load_options and state["installed"]:
-            mods_var.set(not st["minimal"])
-            for k, v in extra_vars.items():
-                v.set(k in st["extras"])
-        set_buttons()
+        game = state["game"]
+        state["prefix"] = find_prefix(game) if looks_like_manhunt(game) else None
+        fix = state["fix"] = fix_status(game, state["prefix"])
+        if load_options and fix["state"] != "none":
+            for key in chosen:
+                chosen[key] = not fix["minimal"] if key == "mods" else key in fix["extras"]
+        render()
 
-    def set_buttons():
-        idle = not state["busy"]
-        ok = looks_like_manhunt(state["game"]) and idle
-        for b, enabled in [(fix_btn, ok), (play_btn, ok), (undo_btn, ok and state["installed"]),
-                           (folder_btn, idle), (report_btn, idle)] + [(c, idle) for c in checks]:
-            b.state(["!disabled"] if enabled else ["disabled"])
+    def set_status(text):
+        state["status"] = text
+        render()
+
+    def toggle(key):
+        chosen[key] = not chosen[key]
+        render()
+
+    def toggle_log():
+        state["log_open"] = not state["log_open"]
+        render()
 
     # --- background work -------------------------------------------------
+    def add_log(line):
+        text_box.configure(state="normal")
+        text_box.insert("end", line + "\n")
+        text_box.see("end")
+        text_box.configure(state="disabled")
+
     def pump():
+        changed = False
         try:
             while True:
                 line = log_q.get_nowait()
+                add_log(line)
                 step = re.match(r"\s*\[(\d)/6\]\s*(.+)", line)
                 if step:
-                    status_var.set(step.group(2))
-                    if str(prog.cget("mode")) == "determinate":
-                        prog.configure(value=int(step.group(1)) - 0.5)
+                    state["progress"], state["status"] = int(step.group(1)) - 0.5, step.group(2)
+                    changed = True
                 elif line.startswith("  downloading"):
-                    status_var.set(line.strip())
-                text.configure(state="normal")
-                text.insert("end", line + "\n")
-                text.see("end")
-                text.configure(state="disabled")
+                    state["status"] = line.strip()
+                    changed = True
         except queue.Empty:
             pass
+        if changed:
+            render()
         try:
             while True:
                 finish(*done_q.get_nowait())
@@ -1245,54 +1468,44 @@ def run_tk_app(cache_dir=None):
                 log_q.put("\nUnexpected error: " + result)
             done_q.put((ok, result, done))
 
-        state["busy"] = True
-        set_buttons()
-        status_var.set(busy_text)
-        prog.configure(mode="determinate" if steps else "indeterminate", value=0)
-        prog.pack(fill="both", expand=True)
-        if not steps:
-            prog.start(12)
-        text.configure(state="normal")
-        text.delete("1.0", "end")
-        text.configure(state="disabled")
+        text_box.configure(state="normal")
+        text_box.delete("1.0", "end")
+        text_box.configure(state="disabled")
+        state.update(busy=True, steps=steps, progress=0.0, status=busy_text)
+        render()
         threading.Thread(target=target, daemon=True).start()
 
     def finish(ok, result, done):
         state["busy"] = False
-        prog.stop()
-        prog.pack_forget()
-        refresh()
         if ok:
+            refresh()
             done(result)
         else:
-            status_var.set(result)
-            show_log(True)
+            state.update(status=result, log_open=True)
+            refresh()
 
     # --- actions -----------------------------------------------------------
     def watch_for_prefix(tries=200):
         """After Play is pressed on a never-started game, notice when Proton is ready."""
         if find_prefix(state["game"]):
+            state["status"] = "Proton is ready. Quit Manhunt if it's still open, then press Fix Manhunt."
             refresh()
-            status_var.set("Proton is ready. Quit Manhunt if it's still open, then press Fix Manhunt.")
         elif tries > 0:
             root.after(3000, lambda: watch_for_prefix(tries - 1))
 
     def do_play():
         launch_game()
-        if looks_like_manhunt(state["game"]) and not state["prefix"]:
-            status_var.set("Waiting for Manhunt to start for the first time...")
-            watch_for_prefix()
+        if state["prefix"]:
+            set_status("Starting Manhunt...")
         else:
-            status_var.set("Starting Manhunt...")
+            set_status("Waiting for Manhunt to start for the first time...")
+            watch_for_prefix()
 
     def do_fix():
-        if state["busy"] or not looks_like_manhunt(state["game"]):
-            return
-        # read every Tk variable here, on the UI thread, before the worker starts
-        g, p = state["game"], state["prefix"]
-        extras = [k for k, v in extra_vars.items() if v.get()]
-        minimal = not mods_var.get()
-        if not p and not minimal:
+        game, prefix = state["game"], state["prefix"]
+        extras = [key for key in EXTRAS if chosen[key]]
+        minimal = not chosen["mods"]
+        if not prefix and not minimal:
             ans = messagebox.askyesnocancel(
                 APP_NAME,
                 "Manhunt hasn't been started on this device yet, so Proton isn't set up for it.\n\n"
@@ -1306,7 +1519,7 @@ def run_tk_app(cache_dir=None):
                 return
 
         def done(needs_launch_options):
-            status_var.set("All done. You can close this app and open Manhunt from Steam.")
+            set_status("All done. You can close this app and open Manhunt from Steam.")
             if needs_launch_options:
                 root.clipboard_clear()
                 root.clipboard_append(LAUNCH_OPTIONS_FALLBACK)
@@ -1315,47 +1528,43 @@ def run_tk_app(cache_dir=None):
                     "Almost done! One manual step:\n\nIn Steam, open Manhunt > Properties > "
                     "Launch Options and paste:\n\n%s\n\n(It's already copied to the clipboard.)"
                     % LAUNCH_OPTIONS_FALLBACK)
-        worker("Starting", lambda: run_fix(g, p, minimal=minimal, extras=extras, cache_dir=cache_dir),
+        worker("Starting", lambda: run_fix(game, prefix, minimal=minimal, extras=extras, cache_dir=cache_dir),
                done, steps=True)
 
     def do_restore():
-        g = state["game"]
+        game = state["game"]
         if messagebox.askyesno(APP_NAME, "Undo the fix and put the original files back?"):
-            worker("Undoing the fix", lambda: run_restore(g),
-                   lambda _: status_var.set("The original files are back."))
+            worker("Undoing the fix", lambda: run_restore(game),
+                   lambda _: set_status("The original files are back."))
 
     def do_report():
-        g, p = state["game"], state["prefix"]
+        game, prefix = state["game"], state["prefix"]
 
         def done(path):
-            status_var.set("Report saved to " + path)
+            set_status("Report saved to " + path)
             open_with_system(path)
-        worker("Writing the report", lambda: run_report(g, p), done)
+        worker("Writing the report", lambda: run_report(game, prefix), done)
 
     def choose_folder():
-        d = filedialog.askdirectory(title="Choose the folder that contains manhunt.exe",
-                                    initialdir=state["game"] or os.path.expanduser("~"))
-        if d:
-            state["game"] = os.path.abspath(d)
-            status_var.set("")
+        picked = filedialog.askdirectory(title="Choose the folder that contains manhunt.exe",
+                                         initialdir=state["game"] or os.path.expanduser("~"))
+        if picked:
+            state["game"] = os.path.abspath(picked)
+            state["status"] = ""
             refresh(load_options=True)
 
     def close():
         # closing halfway through would leave the game folder half changed
         if state["busy"]:
-            status_var.set("Please wait for this to finish first.")
+            set_status("Please wait for this to finish first.")
         else:
             root.destroy()
 
-    play_btn.configure(command=do_play)
-    fix_btn.configure(command=do_fix)
-    undo_btn.configure(command=do_restore)
-    report_btn.configure(command=do_report)
-    folder_btn.configure(command=choose_folder)
     root.protocol("WM_DELETE_WINDOW", close)
-
     refresh(load_options=True)
+    canvas.focus_set()
     pump()
+    animate()
     root.mainloop()
 
 
